@@ -23,6 +23,10 @@ The canonical runtime content is `content/game-content.json`. The app packages t
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
+## GitHub Actions APK
+
+The **Android APK** workflow runs for pull requests targeting `main`, pushes to `main`, and manual dispatches from the Actions tab. It runs the JVM tests and Android lint before assembling the APK. Successful runs upload a `tower-debug-apk` artifact containing `app-debug.apk`; artifacts are retained for 14 days and can be downloaded from the workflow run summary.
+
 ## Playable content
 
 ### Greenfield
