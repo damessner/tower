@@ -1,173 +1,59 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  COLS, ENEMY_DEFS, HEIGHT, MAX_LEVEL, ROWS, TILE, TOTAL_WAVES, TOWER_DEFS, TOWER_ORDER,
-  WAYPOINTS, WIDTH, canPlace, continueEndless, createGame, enemiesRemaining, isPathCell,
+  HEIGHT, MAX_LEVEL, TILE, TOTAL_WAVES, TOWER_DEFS, TOWER_ORDER,
+  WIDTH, continueEndless, createGame, enemiesRemaining, isPathCell,
   placeTower, sellTower, sellValue, startWave, step, towerAt, towerStats, upgradeCost,
-  upgradeTower, type GameState, type Phase, type Tower, type TowerType,
+  upgradeTower, type GameState, type Phase, type TowerType,
 } from './game';
+import { VisualFx, createTerrainCanvas, drawScene, type HoverCell } from './render';
 
 interface Hud { gold: number; lives: number; wave: number; phase: Phase; endless: boolean; remaining: number; kills: number; message: string }
-interface Hover { col: number; row: number; inside: boolean }
+type Hover = HoverCell;
 
 function snapshot(g: GameState): Hud {
   return { gold: g.gold, lives: g.lives, wave: g.wave, phase: g.phase, endless: g.endless, remaining: enemiesRemaining(g), kills: g.kills, message: g.message };
 }
-function seeded(n: number): number { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
 
-function drawTower(ctx: CanvasRenderingContext2D, t: { type: TowerType; x: number; y: number; level: number; angle: number }) {
-  const def = TOWER_DEFS[t.type];
-  ctx.save(); ctx.translate(t.x, t.y);
-  ctx.fillStyle = '#39445e'; ctx.strokeStyle = '#141b2c'; ctx.lineWidth = 2;
-  const s = TILE * 0.78;
-  ctx.beginPath(); ctx.roundRect(-s / 2, -s / 2, s, s, 7); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#2b3550';
-  ctx.beginPath(); ctx.roundRect(-s / 2 + 5, -s / 2 + 5, s - 10, s - 10, 5); ctx.fill();
-  ctx.rotate(t.angle); ctx.fillStyle = def.color;
-  if (t.type === 'cannon') {
-    ctx.fillRect(2, -5, 22, 10);
-    ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#7a3a2a'; ctx.beginPath(); ctx.arc(0, 0, 5.5, 0, Math.PI * 2); ctx.fill();
-  } else if (t.type === 'frost') {
-    ctx.beginPath(); ctx.moveTo(15, 0); ctx.lineTo(0, -9); ctx.lineTo(-11, 0); ctx.lineTo(0, 9); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#dff6ff'; ctx.beginPath(); ctx.arc(1, 0, 4, 0, Math.PI * 2); ctx.fill();
-  } else {
-    ctx.strokeStyle = def.color; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.arc(4, 0, 12, -1.15, 1.15); ctx.stroke();
-    ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(9.5, -11); ctx.lineTo(19, 0); ctx.lineTo(9.5, 11); ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill();
+function TowerIcon({ type }: { type: TowerType }) {
+  if (type === 'arrow') {
+    return (
+      <svg viewBox="0 0 48 48" className="tower-svg" aria-hidden="true">
+        <circle cx="24" cy="27" r="15" fill="#65482c" stroke="#2c1e10" strokeWidth="2" />
+        <polygon points="10,20 24,6 38,20 32,20 24,12 16,20" fill="#a85a3c" stroke="#4a2413" strokeWidth="1.6" />
+        <path d="M30 17 A11 11 0 0 1 30 37" fill="none" stroke="#c98a4b" strokeWidth="3.4" strokeLinecap="round" />
+        <line x1="30" y1="17" x2="30" y2="37" stroke="#f0f0e6" strokeWidth="1.2" />
+        <line x1="22" y1="27" x2="38" y2="27" stroke="#f4e3b2" strokeWidth="2.4" strokeLinecap="round" />
+        <polygon points="38,23.6 44,27 38,30.4" fill="#eef3fa" />
+        <polygon points="22,27 17,23.4 19,27 17,30.6" fill="#d84a5a" />
+      </svg>
+    );
   }
-  ctx.rotate(-t.angle);
-  for (let i = 0; i < t.level; i++) {
-    ctx.fillStyle = '#ffd97a'; ctx.beginPath(); ctx.arc(-8 + i * 8, s / 2 - 5, 2.6, 0, Math.PI * 2); ctx.fill();
+  if (type === 'cannon') {
+    return (
+      <svg viewBox="0 0 48 48" className="tower-svg" aria-hidden="true">
+        <circle cx="22" cy="26" r="16" fill="#42527a" stroke="#141d33" strokeWidth="2" />
+        <circle cx="22" cy="26" r="11.5" fill="#2b3a5c" stroke="#5d6f96" strokeWidth="1.6" />
+        <rect x="12" y="31" width="13" height="9" rx="2.5" fill="#5d4128" stroke="#2c1e10" strokeWidth="1.4" />
+        <polygon points="18,21 40,23.4 44,21.8 44,30.2 40,28.6 18,31" fill="#33363f" stroke="#0c0d12" strokeWidth="1.6" />
+        <rect x="26" y="22.2" width="3" height="7.6" fill="#c9a24e" />
+        <rect x="37" y="23" width="2.8" height="6" fill="#c9a24e" />
+        <circle cx="16" cy="26" r="4.6" fill="#22242c" stroke="#7d8494" strokeWidth="1.4" />
+        <circle cx="13" cy="40" r="3.6" fill="#15161c" stroke="#5a5f6e" strokeWidth="1.2" />
+        <circle cx="20" cy="41.5" r="3.6" fill="#15161c" stroke="#5a5f6e" strokeWidth="1.2" />
+      </svg>
+    );
   }
-  ctx.restore();
-}
-
-function draw(ctx: CanvasRenderingContext2D, g: GameState, hover: Hover, build: TowerType | null, selected: Tower | undefined) {
-  const grad = ctx.createLinearGradient(0, 0, 0, HEIGHT);
-  grad.addColorStop(0, '#101827'); grad.addColorStop(1, '#0b101c');
-  ctx.fillStyle = grad; ctx.fillRect(0, 0, WIDTH, HEIGHT);
-  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-    if ((c + r) % 2 === 0) { ctx.fillStyle = 'rgba(255,255,255,0.022)'; ctx.fillRect(c * TILE, r * TILE, TILE, TILE); }
-    if (!isPathCell(c, r)) for (let i = 0; i < 2; i++) {
-      const s = seeded(c * 31 + r * 57 + i * 13);
-      ctx.fillStyle = i === 0 ? 'rgba(94,160,110,0.35)' : 'rgba(160,175,200,0.18)';
-      ctx.beginPath(); ctx.arc(c * TILE + 6 + s * (TILE - 12), r * TILE + 6 + seeded(s * 999) * (TILE - 12), i === 0 ? 2.2 : 1.6, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-  const trace = () => { ctx.beginPath(); ctx.moveTo(WAYPOINTS[0].x, WAYPOINTS[0].y); for (const wp of WAYPOINTS.slice(1)) ctx.lineTo(wp.x, wp.y); };
-  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  trace(); ctx.strokeStyle = '#241a30'; ctx.lineWidth = TILE * 0.92; ctx.stroke();
-  trace(); ctx.strokeStyle = '#4d3b2a'; ctx.lineWidth = TILE * 0.8; ctx.stroke();
-  trace(); ctx.strokeStyle = 'rgba(255,214,150,0.28)'; ctx.lineWidth = 3;
-  ctx.setLineDash([14, 18]); ctx.lineDashOffset = -g.time * 42; ctx.stroke(); ctx.setLineDash([]);
-
-  const portalY = WAYPOINTS[0].y;
-  for (let i = 3; i >= 1; i--) {
-    ctx.beginPath(); ctx.arc(6, portalY, i * 8 + Math.sin(g.time * 3 + i) * 2, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(150,90,255,${0.16 + (3 - i) * 0.14})`; ctx.fill();
-  }
-  const gateY = WAYPOINTS[WAYPOINTS.length - 1].y;
-  ctx.fillStyle = '#2c3752'; ctx.fillRect(WIDTH - 30, gateY - 34, 30, 68);
-  ctx.fillStyle = '#3a4a6e';
-  for (let i = 0; i < 3; i++) ctx.fillRect(WIDTH - 30 + i * 11, gateY - 42, 8, 10);
-  ctx.fillStyle = '#0a0d16';
-  ctx.beginPath(); ctx.arc(WIDTH - 14, gateY + 8, 13, Math.PI, 0); ctx.fillRect(WIDTH - 27, gateY + 8, 26, 24); ctx.fill();
-  ctx.strokeStyle = '#e8b34b'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(WIDTH - 15, gateY - 42); ctx.lineTo(WIDTH - 15, gateY - 62); ctx.stroke();
-  ctx.fillStyle = '#d84a5a';
-  ctx.beginPath(); ctx.moveTo(WIDTH - 15, gateY - 62);
-  ctx.lineTo(WIDTH + 4, gateY - 56 + Math.sin(g.time * 5) * 2); ctx.lineTo(WIDTH - 15, gateY - 50); ctx.closePath(); ctx.fill();
-
-  if (build && hover.inside) {
-    const ok = canPlace(g, hover.col, hover.row) && g.gold >= TOWER_DEFS[build].cost;
-    const cx = hover.col * TILE + TILE / 2, cy = hover.row * TILE + TILE / 2;
-    ctx.beginPath(); ctx.arc(cx, cy, towerStats(build, 1).range, 0, Math.PI * 2);
-    ctx.fillStyle = ok ? 'rgba(120,230,160,0.10)' : 'rgba(255,90,90,0.10)'; ctx.fill();
-    ctx.strokeStyle = ok ? 'rgba(120,230,160,0.55)' : 'rgba(255,90,90,0.55)'; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.fillStyle = ok ? 'rgba(120,230,160,0.35)' : 'rgba(255,90,90,0.35)';
-    ctx.fillRect(hover.col * TILE + 2, hover.row * TILE + 2, TILE - 4, TILE - 4);
-    ctx.globalAlpha = 0.75; drawTower(ctx, { type: build, x: cx, y: cy, level: 1, angle: -Math.PI / 2 }); ctx.globalAlpha = 1;
-  } else if (selected) {
-    ctx.beginPath(); ctx.arc(selected.x, selected.y, towerStats(selected.type, selected.level).range, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,217,122,0.08)'; ctx.fill();
-    ctx.strokeStyle = 'rgba(255,217,122,0.5)'; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.strokeStyle = '#ffd97a'; ctx.lineWidth = 2;
-    ctx.strokeRect(selected.col * TILE + 2, selected.row * TILE + 2, TILE - 4, TILE - 4);
-  }
-
-  for (const t of g.towers) drawTower(ctx, t);
-
-  for (const e of g.enemies) {
-    const def = ENEMY_DEFS[e.type]; const slowed = g.time < e.slowUntil;
-    ctx.save(); ctx.translate(e.x, e.y);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.beginPath(); ctx.ellipse(0, e.radius * 0.8, e.radius * 0.9, e.radius * 0.35, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = def.color; ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 2;
-    ctx.beginPath();
-    if (e.type === 'fast') {
-      ctx.moveTo(e.radius, 0); ctx.lineTo(-e.radius * 0.8, -e.radius * 0.85); ctx.lineTo(-e.radius * 0.8, e.radius * 0.85); ctx.closePath();
-    } else if (e.type === 'tank' || e.type === 'boss') {
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
-        if (i === 0) ctx.moveTo(Math.cos(a) * e.radius, Math.sin(a) * e.radius);
-        else ctx.lineTo(Math.cos(a) * e.radius, Math.sin(a) * e.radius);
-      }
-      ctx.closePath();
-    } else ctx.arc(0, 0, e.radius, 0, Math.PI * 2);
-    ctx.fill(); ctx.stroke();
-    if (e.type === 'armored') {
-      ctx.strokeStyle = '#d7e3f2'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(0, 0, e.radius * 0.62, -0.9, 0.9); ctx.stroke();
-    }
-    if (e.type === 'boss') {
-      ctx.fillStyle = '#ffd97a'; ctx.beginPath();
-      ctx.moveTo(-12, -e.radius - 2); ctx.lineTo(-12, -e.radius - 12); ctx.lineTo(-6, -e.radius - 5);
-      ctx.lineTo(0, -e.radius - 14); ctx.lineTo(6, -e.radius - 5); ctx.lineTo(12, -e.radius - 12);
-      ctx.lineTo(12, -e.radius - 2); ctx.closePath(); ctx.fill();
-    }
-    ctx.fillStyle = '#fff'; ctx.beginPath();
-    ctx.arc(-e.radius * 0.32, -e.radius * 0.15, e.radius * 0.16, 0, Math.PI * 2);
-    ctx.arc(e.radius * 0.32, -e.radius * 0.15, e.radius * 0.16, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#14101c'; ctx.beginPath();
-    ctx.arc(-e.radius * 0.32, -e.radius * 0.15, e.radius * 0.08, 0, Math.PI * 2);
-    ctx.arc(e.radius * 0.32, -e.radius * 0.15, e.radius * 0.08, 0, Math.PI * 2); ctx.fill();
-    if (slowed) {
-      ctx.strokeStyle = 'rgba(140,225,255,0.9)'; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(0, 0, e.radius + 3, 0, Math.PI * 2); ctx.stroke();
-    }
-    ctx.restore();
-    if (e.hp < e.maxHp) {
-      const w = Math.max(30, e.radius * 2), frac = Math.max(0, e.hp / e.maxHp);
-      ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(e.x - w / 2, e.y - e.radius - 11, w, 5);
-      ctx.fillStyle = frac > 0.5 ? '#6fe08a' : frac > 0.25 ? '#f2c14e' : '#ff6b7a';
-      ctx.fillRect(e.x - w / 2 + 0.5, e.y - e.radius - 10.5, (w - 1) * frac, 4);
-    }
-  }
-
-  for (const p of g.projectiles) {
-    if (p.type === 'cannon') {
-      ctx.fillStyle = '#1c1c22'; ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#f0a35e'; ctx.lineWidth = 2; ctx.stroke();
-    } else if (p.type === 'frost') {
-      ctx.fillStyle = '#bdf0ff'; ctx.shadowColor = '#5fc7e8'; ctx.shadowBlur = 10;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
-    } else {
-      ctx.strokeStyle = '#ffe9b0'; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, Math.PI * 2); ctx.stroke();
-    }
-  }
-  for (const p of g.particles) {
-    ctx.globalAlpha = 1 - p.life / p.maxLife; ctx.fillStyle = p.color;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  ctx.font = 'bold 14px ui-sans-serif, system-ui, sans-serif'; ctx.textAlign = 'center';
-  for (const f of g.floaters) {
-    ctx.globalAlpha = 1 - f.life / 1.1; ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y);
-  }
-  ctx.globalAlpha = 1;
+  return (
+    <svg viewBox="0 0 48 48" className="tower-svg" aria-hidden="true">
+      <circle cx="24" cy="29" r="15" fill="#33436a" stroke="#141d33" strokeWidth="2" />
+      <circle cx="24" cy="29" r="12" fill="none" stroke="#8fe3ff" strokeWidth="1.4" strokeDasharray="4 4" opacity="0.75" />
+      <polygon points="13,38 16,22 20,38 16.5,33" fill="#4aa8cc" stroke="#dff6ff" strokeWidth="1.2" />
+      <polygon points="35,38 32,24 28,38 31.5,33.5" fill="#4aa8cc" stroke="#dff6ff" strokeWidth="1.2" />
+      <polygon points="24,5 30.5,34 24,28 17.5,34" fill="#8fe3ff" stroke="#e6fbff" strokeWidth="1.5" />
+      <line x1="24" y1="5" x2="24" y2="28" stroke="#ffffff" strokeWidth="1.3" opacity="0.85" />
+      <polygon points="24,13 25.6,17.4 30,17.4 26.6,20 27.8,24.4 24,21.8 20.2,24.4 21.4,20 18,17.4 22.4,17.4" fill="#ffffff" />
+    </svg>
+  );
 }
 
 export default function App() {
@@ -179,11 +65,17 @@ export default function App() {
   const selectedRef = useRef<number | null>(null);
   const pausedRef = useRef(false);
   const speedRef = useRef(1);
+  const fxRef = useRef<VisualFx>(new VisualFx());
+  const terrainRef = useRef<HTMLCanvasElement | null>(null);
+  const visualTimeRef = useRef(0);
+  const reducedMotionRef = useRef(false);
+  const prevPhaseRef = useRef<Phase>('ready');
   const [hud, setHud] = useState<Hud>(() => snapshot(gameRef.current));
   const [build, setBuild] = useState<TowerType | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [banner, setBanner] = useState<{ wave: number; boss: boolean; key: number } | null>(null);
 
   const sync = useCallback(() => setHud(snapshot(gameRef.current)), []);
   const chooseBuild = useCallback((type: TowerType | null) => {
@@ -202,8 +94,13 @@ export default function App() {
 
   useEffect(() => {
     const canvas = canvasRef.current!, wrap = wrapRef.current!, ctx = canvas.getContext('2d')!;
+    if (!terrainRef.current) terrainRef.current = createTerrainCanvas();
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotionRef.current = motionQuery.matches;
+    const onMotion = (e: MediaQueryListEvent) => { reducedMotionRef.current = e.matches; };
+    motionQuery.addEventListener('change', onMotion);
     const resize = () => {
-      const w = wrap.clientWidth, dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = canvas.getBoundingClientRect().width || wrap.clientWidth, dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(((w * HEIGHT) / WIDTH) * dpr);
     };
@@ -217,22 +114,32 @@ export default function App() {
       if (!pausedRef.current) {
         let remaining = dtReal * speedRef.current;
         while (remaining > 0) { const dt = Math.min(remaining, 1 / 30); step(g, dt); remaining -= dt; }
+        visualTimeRef.current += dtReal;
+        fxRef.current.update(g, dtReal * speedRef.current);
       }
       const scale = canvas.width / WIDTH;
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      draw(ctx, g, hoverRef.current, buildRef.current, g.towers.find((t) => t.id === selectedRef.current));
+      drawScene(ctx, g, {
+        hover: hoverRef.current,
+        build: buildRef.current,
+        selected: g.towers.find((t) => t.id === selectedRef.current),
+        fx: fxRef.current,
+        time: visualTimeRef.current,
+        reducedMotion: reducedMotionRef.current,
+        terrain: terrainRef.current,
+      });
       hudTimer += dtReal;
       if (hudTimer > 0.12) { hudTimer = 0; sync(); }
     };
     raf = requestAnimationFrame(frame);
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); };
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); motionQuery.removeEventListener('change', onMotion); };
   }, [sync]);
 
   const cellFromEvent = (e: React.PointerEvent): Hover => {
     const rect = canvasRef.current!.getBoundingClientRect();
     const col = Math.floor((((e.clientX - rect.left) / rect.width) * WIDTH) / TILE);
     const row = Math.floor((((e.clientY - rect.top) / rect.height) * HEIGHT) / TILE);
-    return { col, row, inside: col >= 0 && col < COLS && row >= 0 && row < ROWS };
+    return { col, row, inside: col >= 0 && col < WIDTH / TILE && row >= 0 && row < HEIGHT / TILE };
   };
 
   const handleTap = (cell: Hover) => {
@@ -256,6 +163,9 @@ export default function App() {
 
   const restart = () => {
     gameRef.current = createGame();
+    fxRef.current = new VisualFx();
+    setBanner(null);
+    prevPhaseRef.current = 'ready';
     chooseBuild(null); selectTower(null);
     pausedRef.current = false; setPaused(false);
     speedRef.current = 1; setSpeed(1);
@@ -277,6 +187,18 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [chooseBuild, selectTower, sync, togglePause, cycleSpeed]);
 
+  useEffect(() => {
+    if (hud.phase === 'wave' && prevPhaseRef.current !== 'wave') {
+      setBanner({ wave: hud.wave, boss: hud.wave % 5 === 0, key: Date.now() });
+    }
+    prevPhaseRef.current = hud.phase;
+  }, [hud.phase, hud.wave]);
+  useEffect(() => {
+    if (!banner) return;
+    const id = window.setTimeout(() => setBanner(null), 2100);
+    return () => window.clearTimeout(id);
+  }, [banner]);
+
   const selected = gameRef.current.towers.find((t) => t.id === selectedId);
   const selectedStats = selected ? towerStats(selected.type, selected.level) : null;
   const upCost = selected ? upgradeCost(selected) : null;
@@ -285,12 +207,15 @@ export default function App() {
   return (
     <main className="layout">
       <header className="topbar">
-        <h1>🏰 Tower</h1>
+        <div className="title-block">
+          <h1><span className="title-castle" aria-hidden="true">🏰</span> Tower</h1>
+          <p className="subtitle">Hold the gate. Fifteen waves are coming.</p>
+        </div>
         <div className="stats" aria-label="Game status">
-          <span className="stat gold">🪙 {hud.gold}</span>
-          <span className="stat lives">❤️ {hud.lives}</span>
-          <span className="stat">🌊 Wave {hud.wave}{hud.endless ? ' ∞' : ` / ${TOTAL_WAVES}`}</span>
-          <span className="stat">👾 {hud.remaining}</span>
+          <span className="stat gold"><span className="stat-icon" aria-hidden="true">🪙</span><span className="stat-body"><small>Gold</small><strong>{hud.gold}</strong></span></span>
+          <span className="stat lives"><span className="stat-icon" aria-hidden="true">❤️</span><span className="stat-body"><small>Lives</small><strong>{hud.lives}</strong></span></span>
+          <span className="stat wave"><span className="stat-icon" aria-hidden="true">🌊</span><span className="stat-body"><small>Wave</small><strong>{hud.wave}{hud.endless ? ' ∞' : ` / ${TOTAL_WAVES}`}</strong></span></span>
+          <span className="stat foes"><span className="stat-icon" aria-hidden="true">👾</span><span className="stat-body"><small>Enemies</small><strong>{hud.remaining}</strong></span></span>
         </div>
       </header>
       <div className="content">
@@ -302,14 +227,25 @@ export default function App() {
             onPointerUp={(e) => handleTap(cellFromEvent(e))}
             onContextMenu={(e) => { e.preventDefault(); chooseBuild(null); selectTower(null); }}
           />
+          {banner && !gameDone && (
+            <div className={`wave-banner${banner.boss ? ' boss' : ''}`} key={banner.key} aria-hidden="true">
+              <span className="wave-banner-kicker">{banner.boss ? '⚠ Something big approaches' : 'The horde advances'}</span>
+              <span className="wave-banner-title">Wave {banner.wave}{banner.boss ? ' — Boss!' : ''}</span>
+            </div>
+          )}
           {gameDone && (
-            <div className="overlay">
+            <div className={`overlay ${hud.phase === 'won' ? 'won' : 'lost'}`}>
               <h2>{hud.phase === 'won' ? '🏆 Victory!' : '💀 The castle has fallen'}</h2>
               <p>
                 {hud.phase === 'won'
                   ? `All ${TOTAL_WAVES} waves repelled with ${hud.lives} lives to spare.`
-                  : `You survived to wave ${hud.wave}.`} {hud.kills} enemies defeated.
+                  : `You survived to wave ${hud.wave}.`}
               </p>
+              <div className="overlay-stats">
+                <span>⚔️ {hud.kills} defeated</span>
+                <span>❤️ {hud.lives} lives</span>
+                <span>🌊 Wave {hud.wave}{hud.endless ? ' ∞' : ` / ${TOTAL_WAVES}`}</span>
+              </div>
               <div className="overlay-buttons">
                 {hud.phase === 'won' && (
                   <button className="primary" onClick={() => { continueEndless(gameRef.current); sync(); }}>
@@ -331,19 +267,24 @@ export default function App() {
             <button onClick={cycleSpeed} aria-label="Game speed">{speed}×</button>
             <button onClick={restart} aria-label="Restart game">↺</button>
           </div>
-          <p className="message" role="status">{paused && !gameDone ? 'Paused. ' : ''}{hud.message}</p>
+          <p className="message" role="status"><span className="message-icon" aria-hidden="true">✦</span> {paused && !gameDone ? 'Paused. ' : ''}{hud.message}</p>
           <h2>Build</h2>
           <div className="tower-cards">
             {TOWER_ORDER.map((type, i) => {
               const def = TOWER_DEFS[type];
               return (
-                <button key={type} className={`tower-card${build === type ? ' active' : ''}`}
+                <button key={type} className={`tower-card ${type}${build === type ? ' active' : ''}`}
                   disabled={hud.gold < def.cost || gameDone}
                   onClick={() => chooseBuild(build === type ? null : type)} title={def.blurb}>
-                  <span className="tower-icon">{def.icon}</span>
+                  <span className="tower-icon"><TowerIcon type={type} /></span>
                   <span className="tower-name">{def.name} <kbd>{i + 1}</kbd></span>
                   <span className="tower-cost">🪙 {def.cost}</span>
                   <span className="tower-blurb">{def.blurb}</span>
+                  <span className="tower-stats">
+                    <span>DMG <strong>{def.damage}</strong></span>
+                    <span>RNG <strong>{def.range.toFixed(1)}</strong></span>
+                    <span>{type === 'frost' ? <>SLOW <strong>48%</strong></> : type === 'cannon' ? <>SPLASH <strong>{def.splash.toFixed(1)}</strong></> : <>RATE <strong>{def.fireRate.toFixed(1)}/s</strong></>}</span>
+                  </span>
                 </button>
               );
             })}
@@ -356,8 +297,9 @@ export default function App() {
           )}
           {selected && selectedStats && (
             <div className="selected">
-              <h2>{TOWER_DEFS[selected.type].icon} {TOWER_DEFS[selected.type].name} · Lv {selected.level}
-                {selected.level >= MAX_LEVEL ? ' (max)' : ''}</h2>
+              <h2 className="selected-title"><TowerIcon type={selected.type} /> {TOWER_DEFS[selected.type].name}
+                <span className="level-stars" aria-label={`Level ${selected.level}`}>{'★'.repeat(selected.level)}{'☆'.repeat(MAX_LEVEL - selected.level)}</span>
+                {selected.level >= MAX_LEVEL ? <span className="max-badge">MAX</span> : null}</h2>
               <ul>
                 <li>Damage {Math.round(selectedStats.damage)} · {selectedStats.fireRate.toFixed(1)} shots/s</li>
                 <li>Range {(selectedStats.range / TILE).toFixed(1)} tiles

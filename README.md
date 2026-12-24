@@ -6,7 +6,10 @@ every kill, and don't let your lives reach zero. Survive **15 waves** to win,
 then keep going in endless mode if you dare. Bosses arrive every 5 waves.
 
 Built with React + TypeScript + Vite, rendered on a single `<canvas>`.
-No game engine, no extra dependencies.
+No game engine, no extra dependencies. The moonlit meadow, cobbled road,
+portal, castle, towers and enemies are all drawn in code (`src/render.ts`)
+— static terrain is pre-rendered once, effects are derived from game state,
+and `prefers-reduced-motion` calms the decorative animation.
 
 ## Play
 
