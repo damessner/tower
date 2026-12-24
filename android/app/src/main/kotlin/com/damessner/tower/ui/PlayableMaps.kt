@@ -1,7 +1,7 @@
 package com.damessner.tower.ui
 
 object PlayableMaps {
-    val mapIds = setOf("greenfield", "desert")
+    val mapIds = setOf("greenfield", "desert", "frostpeak")
     val towerIds = setOf(
         "arrow",
         "cannon",
@@ -11,5 +11,9 @@ object PlayableMaps {
         "flame",
         "sniper",
         "venom",
+        "glacier",
+        "storm",
+        "prism",
+        "drone",
     )
 }

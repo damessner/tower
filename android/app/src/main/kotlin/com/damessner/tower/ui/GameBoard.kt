@@ -67,6 +67,7 @@ fun GameBoard(
             EnemySprite(
                 enemy = enemy,
                 definition = definition,
+                isFrozen = enemy.freezeUntil > snapshot.elapsedSeconds,
                 modifier = Modifier
                     .offset(
                         x = cellWidth * (position.x.toFloat() + 0.5f) - spriteSize / 2f,

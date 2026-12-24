@@ -28,6 +28,8 @@ class GameContentParserTest {
         assertEquals(400, content.settings.startingGold)
         assertEquals(700, content.maps[1].startingGold)
         assertEquals(50, content.maps[1].startingLives)
+        assertEquals(700, content.maps[2].startingGold)
+        assertEquals(50, content.maps[2].startingLives)
     }
 
     @Test

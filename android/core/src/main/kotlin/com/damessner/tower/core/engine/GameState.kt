@@ -31,6 +31,9 @@ data class EnemyState(
     val damageOverTime: List<DamageOverTimeState> = emptyList(),
     val burrowUntil: Double = 0.0,
     val nextBurrowAt: Double = 0.0,
+    val freezeUntil: Double = 0.0,
+    val slowResistance: Double = 0.0,
+    val evasion: Double = 0.0,
 )
 
 data class TowerState(

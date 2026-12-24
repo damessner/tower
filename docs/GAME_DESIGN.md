@@ -1,6 +1,6 @@
 # Tower Defense Game Design Baseline
 
-Status: **Baseline v0.3 — Greenfield and Desert balance checked**. The approved scope is four maps, sixteen towers, and twelve enemies. Numeric values below are implementation and balancing targets, not final shipped balance.
+Status: **Baseline v0.4 — Greenfield, Desert, and Frostpeak balance checked**. The approved scope is four maps, sixteen towers, and twelve enemies. Numeric values below are implementation and balancing targets, not final shipped balance.
 
 ## 1. Product target
 
@@ -49,7 +49,7 @@ All maps use a 16 × 10 grid. Paths may begin and end just outside the grid. Tow
 | --- | --- | ---: | ---: | --- | --- | --- |
 | 1 | Greenfield | 20 / 400 | 11 | Arrow, Cannon, Frost, Tesla | Grunt, Runner, Tank, Boss | Available at install |
 | 2 | Desert Ruins | 50 / 700 | 11 | Mortar, Flame, Sniper, Venom | Scarab, Sandworm | Complete Greenfield |
-| 3 | Frostpeak | 20 / 400 defaults | 12 | Glacier, Storm, Prism, Drone | Yeti, Wisp, Snowstalker | Complete Desert Ruins |
+| 3 | Frostpeak | 50 / 700 | 12 | Glacier, Storm, Prism, Drone | Yeti, Wisp, Snowstalker | Complete Desert Ruins |
 | 4 | Void Citadel | 20 / 400 defaults | 13 | Singularity, Railgun, Inferno, Chrono | Phantom, Riftling, Devourer | Complete Frostpeak |
 
 Each map has ten waves. Waves 1–2 teach the map, waves 3–5 introduce its enemies, waves 6–9 mix previous and new threats, and wave 10 is the map finale:
@@ -67,6 +67,9 @@ Exact wave counts, delays, and spawn intervals are runtime content and must vali
 - A leak removes the enemy and subtracts its configured leak damage from player lives.
 - Damage order is shield, then armor, then health. Armor reduction cannot reduce a hit below 1 damage.
 - Slow effects use the strongest active slow; durations refresh instead of stacking.
+- Freeze stops movement for its configured duration. Slow resistance reduces both slow potency and slow/freeze duration.
+- Evasion uses a deterministic seed per enemy, tower, and simulation tick; damage-over-time ticks bypass evasion.
+- Speed auras use current path positions, affect other enemies in radius, and never affect their source.
 - Burn and poison apply in fixed 0.5-second ticks. Reapplication replaces the same effect type instead of stacking indefinitely while preserving progress toward the next tick.
 - Chain attacks cannot hit the same enemy twice during one attack.
 - Beam and piercing attacks damage each enemy at most once per attack.
@@ -142,4 +145,4 @@ Greenfield must support the complete loop with Arrow, Cannon, Frost, and Tesla a
 
 ## 10. Review notes
 
-The scope and unlock structure are approved for implementation. Starting gold increased from 300 to 400 after the first headless Greenfield strategy could not fund adequate coverage by wave 4; 400 passes the same ten-wave strategy. Desert uses a lighter wave curve and per-map overrides of 50 lives and 700 gold after 20-life runs and 500/600-gold runs failed late; the canonical 50/700 strategy wins all ten waves. Other costs, bounties, leak damage, upgrade scaling, and wave bonuses remain baseline values for further balancing, not immutable final values.
+The scope and unlock structure are approved for implementation. Starting gold increased from 300 to 400 after the first headless Greenfield strategy could not fund adequate coverage by wave 4; 400 passes the same ten-wave strategy. Desert uses a lighter wave curve and per-map overrides of 50 lives and 700 gold after 20-life runs and 500/600-gold runs failed late; the canonical 50/700 strategy wins all ten waves. Frostpeak retains its original wave curve and uses 50 lives / 700 gold after 500 and 600 gold failed by wave 5; 700 passes all ten waves. Other costs, bounties, leak damage, upgrade scaling, and wave bonuses remain baseline values for further balancing, not immutable final values.

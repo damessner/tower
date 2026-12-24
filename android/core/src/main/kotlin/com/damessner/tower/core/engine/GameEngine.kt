@@ -1,14 +1,17 @@
 package com.damessner.tower.core.engine
 
 import com.damessner.tower.core.model.Cell
+import com.damessner.tower.core.model.EnemyBehavior
 import com.damessner.tower.core.model.EnemyDefinition
 import com.damessner.tower.core.model.GameContent
 import com.damessner.tower.core.model.TargetingMode
 import com.damessner.tower.core.model.TowerBehavior
 import com.damessner.tower.core.model.TowerDefinition
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.sqrt
+import kotlin.random.Random
 
 class GameEngine(
     private val content: GameContent,
@@ -207,6 +210,8 @@ class GameEngine(
                 bounty = definition.bounty,
                 leakDamage = definition.leakDamage,
                 nextBurrowAt = definition.parameters.doubleParameter("burrowInterval", 0.0),
+                slowResistance = definition.parameters.doubleParameter("slowResistance", 0.0),
+                evasion = definition.parameters.doubleParameter("evasion", 0.0),
             )
             nextEnemyId += 1
             cursor += 1
@@ -239,13 +244,33 @@ class GameEngine(
         )
     }
 
+    private fun speedAuraBonus(enemy: EnemyState): Double {
+        val position = pathGeometry.positionAt(enemy.distance)
+        return state.enemies
+            .filter { it.id != enemy.id }
+            .map { source ->
+                val definition = enemyDefinition(source.definitionId)
+                if (EnemyBehavior.SPEED_AURA !in definition.behaviors) return@map 0.0
+                val radius = definition.parameters.doubleParameter("auraRadius", 2.0)
+                val distance = position.distanceTo(pathGeometry.positionAt(source.distance))
+                if (distance <= radius) definition.parameters.doubleParameter("speedBonus", 0.0) else 0.0
+            }
+            .maxOrNull() ?: 0.0
+    }
+
     private fun moveEnemies(deltaSeconds: Double) {
         var lives = state.lives
         val moved = state.enemies.mapNotNull { enemy ->
             val definition = enemyDefinition(enemy.definitionId)
             val slowActive = state.elapsedSeconds < enemy.slowUntil
             val slowFactor = if (slowActive) enemy.slowFactor else 1.0
-            val distance = enemy.distance + definition.speed * slowFactor * deltaSeconds
+            val frozen = state.elapsedSeconds < enemy.freezeUntil
+            val auraBonus = speedAuraBonus(enemy)
+            val distance = if (frozen) {
+                enemy.distance
+            } else {
+                enemy.distance + definition.speed * slowFactor * (1.0 + auraBonus) * deltaSeconds
+            }
             if (distance >= pathGeometry.totalLength) {
                 lives -= enemy.leakDamage
                 null
@@ -254,6 +279,7 @@ class GameEngine(
                     distance = distance,
                     slowFactor = slowFactor,
                     slowUntil = if (slowActive) enemy.slowUntil else 0.0,
+                    freezeUntil = if (frozen) enemy.freezeUntil else 0.0,
                 )
             }
         }
@@ -275,10 +301,19 @@ class GameEngine(
             )
         }
 
-        fun dealDamage(enemyId: Long, rawDamage: Double, towerId: Long) {
+        fun isEvaded(enemy: EnemyState, towerId: Long): Boolean {
+            if (enemy.evasion <= 0.0) return false
+            if (enemy.evasion >= 1.0) return true
+            val tick = (state.elapsedSeconds / FIXED_STEP_SECONDS).toLong()
+            val seed = (enemy.id * 1_000_003L) xor (towerId * 10_007L) xor tick
+            return Random(seed).nextDouble() < enemy.evasion
+        }
+
+        fun dealDamage(enemyId: Long, rawDamage: Double, towerId: Long, allowEvasion: Boolean = true) {
             val enemyIndex = enemies.indexOfFirst { it.id == enemyId }
             if (enemyIndex < 0) return
             val enemy = enemies[enemyIndex]
+            if (allowEvasion && isEvaded(enemy, towerId)) return
             val damage = (rawDamage - enemy.armor).coerceAtLeast(1.0).coerceAtMost(enemy.health)
             val towerIndex = towers.indexOfFirst { it.id == towerId }
             towers[towerIndex] = towers[towerIndex].copy(
@@ -306,7 +341,7 @@ class GameEngine(
                     if (due == 0) return@mapNotNull effect.copy(tickAccumulator = accumulator)
                     val ticksToApply = min(due, effect.ticksRemaining)
                     repeat(ticksToApply) {
-                        dealDamage(enemyId, effect.damagePerTick, effect.sourceTowerId)
+                        dealDamage(enemyId, effect.damagePerTick, effect.sourceTowerId, allowEvasion = false)
                     }
                     val remaining = effect.ticksRemaining - ticksToApply
                     val remainder = accumulator - ticksToApply * DAMAGE_TICK_SECONDS
@@ -386,12 +421,52 @@ class GameEngine(
             if (index < 0) return
             val enemy = enemies[index]
             val factor = definition.parameters.doubleParameter("slowFactor", 0.5)
-            val duration = definition.parameters.doubleParameter("duration", 2.0) * stats.potency
+            val resistedFactor = 1.0 - (1.0 - factor) * (1.0 - enemy.slowResistance)
+            val duration = definition.parameters.doubleParameter("duration", 2.0) *
+                stats.potency * (1.0 - enemy.slowResistance)
             val currentFactor = if (state.elapsedSeconds < enemy.slowUntil) enemy.slowFactor else 1.0
             enemies[index] = enemy.copy(
-                slowFactor = min(currentFactor, factor),
+                slowFactor = min(currentFactor, resistedFactor),
                 slowUntil = maxOf(enemy.slowUntil, state.elapsedSeconds + duration),
             )
+        }
+
+        fun applyFreeze(center: GamePosition, definition: TowerDefinition, stats: TowerStats) {
+            val radius = definition.parameters.doubleParameter("radius", 1.0) * stats.effectScale
+            val baseDuration = definition.parameters.doubleParameter("freezeDuration", 1.0) * stats.potency
+            enemies.forEachIndexed { index, enemy ->
+                if (isTargetable(enemy) && pathGeometry.positionAt(enemy.distance).distanceTo(center) <= radius) {
+                    val duration = baseDuration * (1.0 - enemy.slowResistance)
+                    enemies[index] = enemy.copy(
+                        freezeUntil = maxOf(enemy.freezeUntil, state.elapsedSeconds + duration),
+                    )
+                }
+            }
+        }
+
+        fun dealBeamDamage(tower: TowerState, target: EnemyState, definition: TowerDefinition, stats: TowerStats) {
+            val start = GamePosition(tower.cell.x.toDouble(), tower.cell.y.toDouble())
+            val targetPosition = pathGeometry.positionAt(target.distance)
+            val dx = targetPosition.x - start.x
+            val dy = targetPosition.y - start.y
+            val length = sqrt(dx * dx + dy * dy)
+            if (length == 0.0) return
+            val directionX = dx / length
+            val directionY = dy / length
+            val width = definition.parameters.doubleParameter("beamWidth", 0.35) * stats.effectScale
+            val targets = enemies.filter { isTargetable(it) }.mapNotNull { enemy ->
+                val position = pathGeometry.positionAt(enemy.distance)
+                val relativeX = position.x - start.x
+                val relativeY = position.y - start.y
+                val projection = relativeX * directionX + relativeY * directionY
+                val perpendicular = abs(relativeX * directionY - relativeY * directionX)
+                if (projection >= 0.0 && projection <= stats.range && perpendicular <= width) {
+                    enemy.id to projection
+                } else {
+                    null
+                }
+            }.sortedBy { it.second }.map { it.first }
+            targets.forEach { dealDamage(it, stats.damage, tower.id) }
         }
 
         for (index in towers.indices) {
@@ -402,7 +477,8 @@ class GameEngine(
             val target = findTarget(tower, stats.range) ?: continue
 
             when (definition.behavior) {
-                TowerBehavior.SINGLE_TARGET -> dealDamage(target.id, stats.damage, tower.id)
+                TowerBehavior.SINGLE_TARGET, TowerBehavior.AUTONOMOUS ->
+                    dealDamage(target.id, stats.damage, tower.id)
                 TowerBehavior.SPLASH -> {
                     val center = pathGeometry.positionAt(target.distance)
                     val radius = definition.parameters.doubleParameter("splashRadius", 0.8) * stats.effectScale
@@ -415,6 +491,12 @@ class GameEngine(
                     dealDamage(target.id, stats.damage, tower.id)
                     applySlow(target.id, definition, stats)
                 }
+                TowerBehavior.FREEZE -> {
+                    val center = pathGeometry.positionAt(target.distance)
+                    dealDamage(target.id, stats.damage, tower.id)
+                    applyFreeze(center, definition, stats)
+                }
+                TowerBehavior.BEAM -> dealBeamDamage(tower, target, definition, stats)
                 TowerBehavior.BURN -> {
                     dealDamage(target.id, stats.damage, tower.id)
                     applyDamageOverTime(target.id, DamageOverTimeType.BURN, definition, stats, tower.id)

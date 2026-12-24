@@ -102,7 +102,7 @@ private fun FoundationContent(
         Column {
             Text("Tower Defense", style = MaterialTheme.typography.headlineMedium)
             Text(
-                text = "Step 4 · Behavior framework + Desert Ruins",
+                text = "Step 5 · Frostpeak behaviors and map",
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
             )

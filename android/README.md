@@ -1,6 +1,6 @@
 # Tower Android game
 
-Step 4 adds a reusable damage-over-time and burrow framework plus a playable Desert Ruins vertical slice. Greenfield remains playable; Frostpeak and Void Citadel remain previews until their behaviors are implemented.
+Step 5 adds Frostpeak and its behavior set. Greenfield, Desert Ruins, and Frostpeak are playable; Void Citadel remains a preview until its behaviors are implemented.
 
 ## Modules
 
@@ -32,13 +32,18 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ### Desert Ruins
 
-- Adds Mortar, Flame, Sniper, and Venom alongside the Greenfield towers.
-- Adds Scarab armor and Sandworm burrowing; burrowed enemies move but cannot be targeted.
-- Flame burn and Venom poison use deterministic half-second ticks and refresh instead of stacking while preserving tick progress.
-- Sniper defaults to strongest-target selection; Mortar uses configured splash behavior.
-- Ten lighter waves with 50 lives / 700 starting gold through per-map overrides.
-- Scarab and Sandworm sprites, burrow transparency, and burn/poison indicators.
+- Adds Mortar, Flame, Sniper, and Venom plus Scarab and Sandworm.
+- Deterministic burn/poison ticks, strongest targeting, armor, and burrow immunity windows.
+- Lighter ten-wave curve with 50 lives / 700 starting gold.
 
-Both maps support placement during combat, upgrades, five targeting modes, selling, pause/resume, persistent speed, victory, defeat, restart, and progression saves. The app filters palettes to supported behaviors so later-map content cannot crash a match.
+### Frostpeak
 
-The simulation exposes frame-driven advancement and deterministic `advanceSimulation`. Baseline-budget strategies win all ten waves on both playable maps. Other tower behaviors, enemy specials, and full-map gameplay remain for later content steps.
+- Adds Glacier, Storm, Prism, and Drone, for twelve supported towers total.
+- Glacier freezes groups; Storm chains to five targets; Prism pierces aligned targets; Drone uses closest-target autonomous attacks.
+- Yeti reduces slow potency and duration, Wisp uses deterministic seeded evasion, and Snowstalker grants a positional speed aura to nearby allies.
+- Original ten-wave curve with 50 lives / 700 starting gold.
+- Yeti, Wisp, and Snowstalker sprites plus freeze, aura, slow, burn, and poison indicators.
+
+All playable maps support placement during combat, upgrades, five targeting modes, selling, pause/resume, persistent speed, victory, defeat, restart, and progression saves. Palettes are filtered to supported behaviors so Void Citadel content cannot crash a match.
+
+The simulation exposes frame-driven advancement and deterministic `advanceSimulation`. Baseline-budget strategies win all ten waves on all three playable maps. Void Citadel behaviors and gameplay remain for the next content step.

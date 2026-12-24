@@ -27,6 +27,7 @@ import com.damessner.tower.core.model.EnemyDefinition
 fun EnemySprite(
     enemy: EnemyState,
     definition: EnemyDefinition,
+    isFrozen: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val color = remember(definition) { parseColor(definition.color) }
@@ -35,6 +36,13 @@ fun EnemySprite(
     val plowPath = remember { enemySvgPath("M50 21 L62 32 L50 43 Z") }
     val sandwormPath = remember { enemySvgPath("M8 43 C18 17 31 50 55 24") }
     val sandwormJaw = remember { enemySvgPath("M58 29 L63 32 L58 34 Z") }
+    val yetiLeftHorn = remember { enemySvgPath("M14 23 L9 7 L25 18 Z") }
+    val yetiRightHorn = remember { enemySvgPath("M39 18 L54 7 L49 25 Z") }
+    val yetiBody = remember { enemySvgPath("M12 27 L18 20 L25 22 L32 16 L40 22 L48 21 L53 30 L49 36 L53 43 L44 46 L41 54 L31 50 L23 55 L18 47 L10 44 L14 36 Z") }
+    val wispBody = remember { enemySvgPath("M32 6 C42 17 50 25 46 38 C43 48 36 52 32 58 C28 52 21 48 18 38 C14 26 22 17 32 6 Z") }
+    val wispInner = remember { enemySvgPath("M32 20 C38 27 40 33 36 41 C34 45 32 47 32 47 C27 42 25 36 27 31 C29 27 31 24 32 20 Z") }
+    val snowstalkerHead = remember { enemySvgPath("M40 24 L57 32 L40 42 L44 33 Z") }
+    val snowstalkerTail = remember { enemySvgPath("M12 30 L4 20 L17 24") }
 
     Canvas(modifier) {
         val barHeight = 4.dp.toPx()
@@ -130,6 +138,40 @@ fun EnemySprite(
                     drawCircle(Color(0xFF0B1120), 3f, Offset(39f, 28f))
                     drawCircle(Color(0xFF0B1120), 3f, Offset(39f, 37f))
                 }
+                "yeti" -> {
+                    drawPath(yetiLeftHorn, accent)
+                    drawPath(yetiRightHorn, accent)
+                    drawPath(yetiBody, color)
+                    drawPath(yetiBody, accent, style = Stroke(1.5f, join = StrokeJoin.Round))
+                    drawOval(accent.copy(alpha = 0.9f), Offset(25f, 24f), Size(24f, 20f))
+                    drawCircle(Color(0xFF0B1120), 2.5f, Offset(41f, 30f))
+                    drawCircle(Color(0xFF0B1120), 2.5f, Offset(41f, 38f))
+                }
+                "wisp" -> {
+                    drawCircle(color.copy(alpha = 0.12f), 25f, Offset(32f, 32f))
+                    drawPath(wispBody, color.copy(alpha = 0.9f))
+                    drawPath(wispBody, accent, style = Stroke(1.5f))
+                    drawPath(wispInner, accent.copy(alpha = 0.8f))
+                    drawCircle(Color(0xFF0B1120), 2.4f, Offset(38f, 29f))
+                    drawCircle(Color(0xFF0B1120), 2.4f, Offset(38f, 36f))
+                }
+                "snowstalker" -> {
+                    if (EnemyBehavior.SPEED_AURA in definition.behaviors) {
+                        drawCircle(accent.copy(alpha = 0.25f), 26f, Offset(32f, 32f), style = Stroke(1.5f))
+                    }
+                    drawLine(color, Offset(12f, 29f), Offset(4f, 20f), 4f, StrokeCap.Round)
+                    drawLine(color, Offset(18f, 42f), Offset(12f, 53f), 4f, StrokeCap.Round)
+                    drawLine(color, Offset(34f, 43f), Offset(32f, 55f), 4f, StrokeCap.Round)
+                    drawLine(color, Offset(43f, 40f), Offset(50f, 50f), 4f, StrokeCap.Round)
+                    drawPath(snowstalkerTail, color)
+                    drawOval(color, Offset(10f, 22f), Size(38f, 22f))
+                    drawOval(accent, Offset(10f, 22f), Size(38f, 22f), style = Stroke(1.5f))
+                    drawPath(snowstalkerHead, color)
+                    drawPath(snowstalkerHead, accent, style = Stroke(1.5f, join = StrokeJoin.Round))
+                    drawCircle(Color(0xFF0B1120), 2.3f, Offset(49f, 30f))
+                    drawLine(accent.copy(alpha = 0.7f), Offset(18f, 27f), Offset(25f, 33f), 1.5f)
+                    drawLine(accent.copy(alpha = 0.7f), Offset(25f, 33f), Offset(18f, 39f), 1.5f)
+                }
                 else -> {
                     drawCircle(color, 18f, Offset(32f, 32f))
                     drawCircle(accent, 18f, Offset(32f, 32f), style = Stroke(2f))
@@ -139,6 +181,9 @@ fun EnemySprite(
             }
             if (enemy.slowFactor < 1.0) {
                 drawCircle(Color(0xFF67E8F9), 25f, Offset(32f, 32f), style = Stroke(2f))
+            }
+            if (isFrozen) {
+                drawCircle(Color(0xFFCFFAFE), 26f, Offset(32f, 32f), style = Stroke(2.5f))
             }
             enemy.damageOverTime.forEachIndexed { index, effect ->
                 drawCircle(
