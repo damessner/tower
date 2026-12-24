@@ -320,3 +320,72 @@ button.link {
     100% { opacity: 0; }
   }
 }
+
+/* --- Specials -------------------------------------------------------------- */
+
+.specials { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.special {
+  --special-accent: var(--accent);
+  position: relative; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 9px 4px 8px; min-height: 78px; text-align: center;
+}
+.special.meteor { --special-accent: #f08c3c; }
+.special.freeze { --special-accent: #5fc7e8; }
+.special.goldrush { --special-accent: #ffd97a; }
+.special-fill {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  background: rgba(8, 11, 18, 0.62);
+  border-top: 2px solid var(--special-accent);
+  transition: height 0.15s linear; pointer-events: none;
+}
+.special-icon { font-size: 1.45rem; line-height: 1.15; filter: drop-shadow(0 3px 6px rgba(0,0,0,0.55)); }
+.special-name { font-weight: 800; font-size: 0.8rem; line-height: 1.15; }
+.special-detail { font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.special kbd {
+  font-family: inherit; font-size: 0.64rem; font-weight: 700;
+  background: #0b101c; border: 1px solid var(--border); border-bottom-width: 2px;
+  border-radius: 5px; padding: 0 5px; color: var(--faint);
+}
+.special.ready { border-color: var(--special-accent); box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 0 16px color-mix(in srgb, var(--special-accent) 30%, transparent); }
+.special.armed {
+  border-color: #ffb35e; color: #ffe9c9;
+  background: linear-gradient(180deg, #4a2c16, #2c1a0c);
+  box-shadow: 0 0 0 1px #ffb35e inset, 0 0 24px rgba(240, 140, 60, 0.45);
+}
+
+/* New tower card accents */
+.tower-card.tesla { --card-accent: #b78cff; }
+.tower-card.sniper { --card-accent: #7fe0a8; }
+.tower-card.alchemist { --card-accent: #9fe05e; }
+
+/* --- Specialization choices ------------------------------------------------- */
+
+.spec-name { color: #ff9df0; font-size: 0.92rem; font-weight: 800; }
+.spec-choices { display: flex; flex-direction: column; gap: 8px; }
+.spec-heading { margin: 0; font-weight: 800; color: #ffd97a; font-size: 0.92rem; }
+.spec-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.spec-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  text-align: left; padding: 10px 11px; min-height: 104px;
+  border-color: rgba(255, 157, 240, 0.45);
+  background: linear-gradient(180deg, rgba(74, 44, 96, 0.55), rgba(28, 20, 48, 0.65));
+}
+.spec-card:hover:not(:disabled) {
+  border-color: #ff9df0;
+  box-shadow: 0 0 0 1px #ff9df0 inset, 0 8px 22px rgba(0,0,0,0.45), 0 0 20px rgba(255,157,240,0.28);
+}
+.spec-card-name { font-weight: 800; font-size: 0.95rem; }
+.spec-card-desc { color: #c9d4e3; font-size: 0.82rem; line-height: 1.4; flex: 1; }
+.spec-card-cost {
+  color: #2b1d04; font-weight: 800; font-size: 0.84rem;
+  background: linear-gradient(180deg, #ffe9a0, #e8b34b);
+  border-radius: 999px; padding: 2px 10px;
+}
+
+@media (max-width: 860px) {
+  .special { min-height: 72px; padding: 8px 2px 7px; }
+  .special-name { font-size: 0.74rem; }
+  .special kbd { display: none; }
+  .spec-card { min-height: 96px; }
+}

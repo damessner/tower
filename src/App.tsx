@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  HEIGHT, MAX_LEVEL, TILE, TOTAL_WAVES, TOWER_DEFS, TOWER_ORDER,
-  WIDTH, continueEndless, createGame, enemiesRemaining, isPathCell,
-  placeTower, sellTower, sellValue, startWave, step, towerAt, towerStats, upgradeCost,
-  upgradeTower, type GameState, type Phase, type TowerType,
+  HEIGHT, MAX_LEVEL, SPEC_DEFS, SPECIAL_DEFS, SPECIAL_ORDER, TILE, TOTAL_WAVES, TOWER_DEFS, TOWER_ORDER,
+  WIDTH, canSpecialize, castSpecial, continueEndless, createGame, enemiesRemaining, goldRushAmount, isPathCell,
+  meteorDamage, placeTower, sellTower, sellValue, specCost, specializeTower, startWave, step, towerAt, towerStats,
+  upgradeCost, upgradeTower, type GameState, type Phase, type SpecialId, type TowerType,
 } from './game';
 import { VisualFx, createTerrainCanvas, drawScene, type HoverCell } from './render';
 
-interface Hud { gold: number; lives: number; wave: number; phase: Phase; endless: boolean; remaining: number; kills: number; message: string }
+interface Hud { gold: number; lives: number; wave: number; phase: Phase; endless: boolean; remaining: number; kills: number; message: string; specialCd: Record<SpecialId, number> }
 type Hover = HoverCell;
 
 function snapshot(g: GameState): Hud {
-  return { gold: g.gold, lives: g.lives, wave: g.wave, phase: g.phase, endless: g.endless, remaining: enemiesRemaining(g), kills: g.kills, message: g.message };
+  return { gold: g.gold, lives: g.lives, wave: g.wave, phase: g.phase, endless: g.endless, remaining: enemiesRemaining(g), kills: g.kills, message: g.message, specialCd: { ...g.specialCd } };
 }
 
 function TowerIcon({ type }: { type: TowerType }) {
@@ -40,6 +40,56 @@ function TowerIcon({ type }: { type: TowerType }) {
         <circle cx="16" cy="26" r="4.6" fill="#22242c" stroke="#7d8494" strokeWidth="1.4" />
         <circle cx="13" cy="40" r="3.6" fill="#15161c" stroke="#5a5f6e" strokeWidth="1.2" />
         <circle cx="20" cy="41.5" r="3.6" fill="#15161c" stroke="#5a5f6e" strokeWidth="1.2" />
+      </svg>
+    );
+  }
+  if (type === 'tesla') {
+    return (
+      <svg viewBox="0 0 48 48" className="tower-svg" aria-hidden="true">
+        <circle cx="24" cy="30" r="14" fill="#42527a" stroke="#141d33" strokeWidth="2" />
+        <polygon points="18,40 30,40 27,20 21,20" fill="#3a2c5e" stroke="#1c1233" strokeWidth="1.4" />
+        <ellipse cx="24" cy="35" rx="9" ry="3.6" fill="none" stroke="#e09a5e" strokeWidth="2.4" />
+        <ellipse cx="24" cy="29" rx="7.6" ry="3" fill="none" stroke="#c97e4a" strokeWidth="2.4" />
+        <circle cx="24" cy="14" r="9" fill="#cdb0ff" stroke="#6a3ec9" strokeWidth="2" />
+        <circle cx="21" cy="11" r="3.2" fill="#ffffff" opacity="0.9" />
+        <polygon points="27,6 19,17 24,17 21,25 31,13 25.5,13" fill="#ffe97a" stroke="#b57f1e" strokeWidth="1" />
+      </svg>
+    );
+  }
+  if (type === 'sniper') {
+    return (
+      <svg viewBox="0 0 48 48" className="tower-svg" aria-hidden="true">
+        <circle cx="20" cy="30" r="14" fill="#65482c" stroke="#2c1e10" strokeWidth="2" />
+        <ellipse cx="13" cy="24" rx="7" ry="4.4" fill="#406e42" opacity="0.85" />
+        <ellipse cx="27" cy="36" rx="7" ry="4.4" fill="#608448" opacity="0.8" />
+        <circle cx="18" cy="27" r="6.4" fill="#3d5a40" stroke="#16281a" strokeWidth="1.4" />
+        <circle cx="21" cy="25" r="3.4" fill="#e8c39a" />
+        <line x1="14" y1="29" x2="44" y2="20" stroke="#22242c" strokeWidth="3.6" strokeLinecap="round" />
+        <rect x="24" y="19.5" width="8" height="3.4" rx="1.6" fill="#15161c" transform="rotate(-17 28 21)" />
+        <circle cx="32.5" cy="19.5" r="1.8" fill="#7fe0a8" />
+        <circle cx="40" cy="13" r="6" fill="none" stroke="#7fe0a8" strokeWidth="1.8" />
+        <line x1="40" y1="4" x2="40" y2="9" stroke="#7fe0a8" strokeWidth="1.8" />
+        <line x1="40" y1="17" x2="40" y2="22" stroke="#7fe0a8" strokeWidth="1.8" />
+        <line x1="31" y1="13" x2="36" y2="13" stroke="#7fe0a8" strokeWidth="1.8" />
+        <line x1="44" y1="13" x2="47" y2="13" stroke="#7fe0a8" strokeWidth="1.8" />
+      </svg>
+    );
+  }
+  if (type === 'alchemist') {
+    return (
+      <svg viewBox="0 0 48 48" className="tower-svg" aria-hidden="true">
+        <circle cx="24" cy="31" r="14" fill="#55606e" stroke="#141a22" strokeWidth="2" />
+        <circle cx="24" cy="29" r="11" fill="#23262e" stroke="#0c0d12" strokeWidth="1.6" />
+        <ellipse cx="24" cy="26" rx="8.6" ry="6.4" fill="#9fe05e" />
+        <ellipse cx="21" cy="24" rx="3.4" ry="2.2" fill="#e4ffb8" />
+        <circle cx="27" cy="27" r="1.8" fill="#e4ffb8" />
+        <circle cx="20" cy="15" r="2.4" fill="#c8f49a" opacity="0.9" />
+        <circle cx="27" cy="11" r="1.8" fill="#c8f49a" opacity="0.8" />
+        <circle cx="24" cy="6.5" r="1.4" fill="#c8f49a" opacity="0.7" />
+        <line x1="30" y1="18" x2="42" y2="10" stroke="#8a6844" strokeWidth="3.4" strokeLinecap="round" />
+        <ellipse cx="43" cy="9.5" rx="4" ry="3.2" fill="#9fe05e" stroke="#2c4a16" strokeWidth="1.2" />
+        <circle cx="11" cy="38" r="4.6" fill="#7ac74a" stroke="#dff6d8" strokeWidth="1.3" />
+        <circle cx="38" cy="39" r="4" fill="#4ac7a8" stroke="#dff6ee" strokeWidth="1.3" />
       </svg>
     );
   }
@@ -76,10 +126,14 @@ export default function App() {
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [banner, setBanner] = useState<{ wave: number; boss: boolean; key: number } | null>(null);
+  const [meteorArmed, setMeteorArmed] = useState(false);
+  const meteorRef = useRef(false);
+  const armMeteor = useCallback((on: boolean) => { meteorRef.current = on; setMeteorArmed(on); }, []);
 
   const sync = useCallback(() => setHud(snapshot(gameRef.current)), []);
   const chooseBuild = useCallback((type: TowerType | null) => {
     buildRef.current = type; setBuild(type);
+    if (type) { meteorRef.current = false; setMeteorArmed(false); }
     if (type) { selectedRef.current = null; setSelectedId(null); }
   }, []);
   const selectTower = useCallback((id: number | null) => {
@@ -122,6 +176,7 @@ export default function App() {
       drawScene(ctx, g, {
         hover: hoverRef.current,
         build: buildRef.current,
+        meteorArmed: meteorRef.current,
         selected: g.towers.find((t) => t.id === selectedRef.current),
         fx: fxRef.current,
         time: visualTimeRef.current,
@@ -145,6 +200,12 @@ export default function App() {
   const handleTap = (cell: Hover) => {
     const g = gameRef.current;
     if (!cell.inside || g.phase === 'over' || g.phase === 'won') return;
+    if (meteorRef.current) {
+      castSpecial(g, 'meteor', cell.col * TILE + TILE / 2, cell.row * TILE + TILE / 2);
+      armMeteor(false);
+      sync();
+      return;
+    }
     if (buildRef.current) {
       const type = buildRef.current;
       if (placeTower(g, type, cell.col, cell.row)) {
@@ -166,7 +227,7 @@ export default function App() {
     fxRef.current = new VisualFx();
     setBanner(null);
     prevPhaseRef.current = 'ready';
-    chooseBuild(null); selectTower(null);
+    chooseBuild(null); selectTower(null); armMeteor(false);
     pausedRef.current = false; setPaused(false);
     speedRef.current = 1; setSpeed(1);
     sync();
@@ -177,15 +238,19 @@ export default function App() {
       if (e.code === 'Space') {
         e.preventDefault();
         if (gameRef.current.phase === 'ready') { startWave(gameRef.current); sync(); } else togglePause();
-      } else if (e.key === 'Escape') { chooseBuild(null); selectTower(null); }
-      else if (e.key === '1' || e.key === '2' || e.key === '3') {
+      } else if (e.key === 'Escape') { chooseBuild(null); selectTower(null); armMeteor(false); }
+      else if (['1', '2', '3', '4', '5', '6'].includes(e.key)) {
         const type = TOWER_ORDER[Number(e.key) - 1];
         if (gameRef.current.gold >= TOWER_DEFS[type].cost) chooseBuild(type);
       } else if (e.key.toLowerCase() === 'f') cycleSpeed();
+      else if (e.key.toLowerCase() === 'q') {
+        if (gameRef.current.specialCd.meteor <= 0) { chooseBuild(null); armMeteor(!meteorRef.current); }
+      } else if (e.key.toLowerCase() === 'w') { castSpecial(gameRef.current, 'freeze'); sync(); }
+      else if (e.key.toLowerCase() === 'e') { castSpecial(gameRef.current, 'goldrush'); sync(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [chooseBuild, selectTower, sync, togglePause, cycleSpeed]);
+  }, [chooseBuild, selectTower, sync, togglePause, cycleSpeed, armMeteor]);
 
   useEffect(() => {
     if (hud.phase === 'wave' && prevPhaseRef.current !== 'wave') {
@@ -200,7 +265,7 @@ export default function App() {
   }, [banner]);
 
   const selected = gameRef.current.towers.find((t) => t.id === selectedId);
-  const selectedStats = selected ? towerStats(selected.type, selected.level) : null;
+  const selectedStats = selected ? towerStats(selected.type, selected.level, selected.spec) : null;
   const upCost = selected ? upgradeCost(selected) : null;
   const gameDone = hud.phase === 'over' || hud.phase === 'won';
 
@@ -209,7 +274,7 @@ export default function App() {
       <header className="topbar">
         <div className="title-block">
           <h1><span className="title-castle" aria-hidden="true">🏰</span> Tower</h1>
-          <p className="subtitle">Hold the gate. Fifteen waves are coming.</p>
+          <p className="subtitle">Hold the gate. Twenty waves are coming.</p>
         </div>
         <div className="stats" aria-label="Game status">
           <span className="stat gold"><span className="stat-icon" aria-hidden="true">🪙</span><span className="stat-body"><small>Gold</small><strong>{hud.gold}</strong></span></span>
@@ -225,7 +290,7 @@ export default function App() {
             onPointerMove={(e) => { hoverRef.current = cellFromEvent(e); }}
             onPointerLeave={() => { hoverRef.current = { col: -1, row: -1, inside: false }; }}
             onPointerUp={(e) => handleTap(cellFromEvent(e))}
-            onContextMenu={(e) => { e.preventDefault(); chooseBuild(null); selectTower(null); }}
+            onContextMenu={(e) => { e.preventDefault(); chooseBuild(null); selectTower(null); armMeteor(false); }}
           />
           {banner && !gameDone && (
             <div className={`wave-banner${banner.boss ? ' boss' : ''}`} key={banner.key} aria-hidden="true">
@@ -268,6 +333,32 @@ export default function App() {
             <button onClick={restart} aria-label="Restart game">↺</button>
           </div>
           <p className="message" role="status"><span className="message-icon" aria-hidden="true">✦</span> {paused && !gameDone ? 'Paused. ' : ''}{hud.message}</p>
+          <h2>Specials</h2>
+          <div className="specials">
+            {SPECIAL_ORDER.map((id) => {
+              const def = SPECIAL_DEFS[id];
+              const cd = hud.specialCd[id];
+              const ready = cd <= 0 && !gameDone;
+              const frac = Math.max(0, Math.min(1, cd / def.cooldown));
+              const detail = id === 'meteor' ? `${meteorDamage(gameRef.current)} dmg` : id === 'freeze' ? '3 s freeze' : `+${goldRushAmount(gameRef.current)} 🪙`;
+              return (
+                <button key={id} className={`special ${id}${id === 'meteor' && meteorArmed ? ' armed' : ''}${ready ? ' ready' : ''}`}
+                  disabled={!ready}
+                  title={`${def.desc} (${def.cooldown} s cooldown)`}
+                  onClick={() => {
+                    if (id === 'meteor') { chooseBuild(null); armMeteor(!meteorArmed); }
+                    else { castSpecial(gameRef.current, id); sync(); }
+                  }}>
+                  <span className="special-fill" style={{ height: `${frac * 100}%` }} aria-hidden="true" />
+                  <span className="special-icon" aria-hidden="true">{def.icon}</span>
+                  <span className="special-name">{id === 'meteor' && meteorArmed ? 'Tap target!' : def.name}</span>
+                  <span className="special-detail">{cd > 0 ? `${Math.ceil(cd)} s` : detail}</span>
+                  <kbd>{id === 'meteor' ? 'Q' : id === 'freeze' ? 'W' : 'E'}</kbd>
+                </button>
+              );
+            })}
+          </div>
+          {meteorArmed && <p className="hint">☄️ Tap anywhere on the board to drop the meteor. <button className="link" onClick={() => armMeteor(false)}>Cancel</button></p>}
           <h2>Build</h2>
           <div className="tower-cards">
             {TOWER_ORDER.map((type, i) => {
@@ -283,7 +374,7 @@ export default function App() {
                   <span className="tower-stats">
                     <span>DMG <strong>{def.damage}</strong></span>
                     <span>RNG <strong>{def.range.toFixed(1)}</strong></span>
-                    <span>{type === 'frost' ? <>SLOW <strong>48%</strong></> : type === 'cannon' ? <>SPLASH <strong>{def.splash.toFixed(1)}</strong></> : <>RATE <strong>{def.fireRate.toFixed(1)}/s</strong></>}</span>
+                    <span>{type === 'frost' ? <>SLOW <strong>48%</strong></> : type === 'cannon' ? <>SPLASH <strong>{def.splash.toFixed(1)}</strong></> : type === 'tesla' ? <>CHAIN <strong>+{def.chain}</strong></> : type === 'sniper' ? <>CRIT <strong>{Math.round(def.critChance * 100)}%</strong></> : type === 'alchemist' ? <>POISON <strong>{def.poisonDps}/s</strong></> : <>RATE <strong>{def.fireRate.toFixed(1)}/s</strong></>}</span>
                   </span>
                 </button>
               );
@@ -298,20 +389,42 @@ export default function App() {
           {selected && selectedStats && (
             <div className="selected">
               <h2 className="selected-title"><TowerIcon type={selected.type} /> {TOWER_DEFS[selected.type].name}
+                {selected.spec ? <span className="spec-name">{SPEC_DEFS[selected.type].find((d) => d.id === selected.spec)?.icon} {SPEC_DEFS[selected.type].find((d) => d.id === selected.spec)?.name}</span> : null}
                 <span className="level-stars" aria-label={`Level ${selected.level}`}>{'★'.repeat(selected.level)}{'☆'.repeat(MAX_LEVEL - selected.level)}</span>
                 {selected.level >= MAX_LEVEL ? <span className="max-badge">MAX</span> : null}</h2>
               <ul>
                 <li>Damage {Math.round(selectedStats.damage)} · {selectedStats.fireRate.toFixed(1)} shots/s</li>
                 <li>Range {(selectedStats.range / TILE).toFixed(1)} tiles
                   {selectedStats.splash > 0 ? ` · splash ${(selectedStats.splash / TILE).toFixed(1)}` : ''}
-                  {selected.type === 'frost' ? ' · slows to 52%' : ''}</li>
+                  {selectedStats.slowDuration > 0 ? ` · slows to ${Math.round(selectedStats.slowFactor * 100)}%` : ''}
+                  {selectedStats.chain > 0 ? ` · chains +${selectedStats.chain}` : ''}
+                  {selectedStats.critChance > 0 ? ` · crit ${Math.round(selectedStats.critChance * 100)}% ×${selectedStats.critMult}` : ''}
+                  {selectedStats.poisonDps > 0 ? ` · poison ${Math.round(selectedStats.poisonDps)}/s` : ''}
+                  {selectedStats.auraDps > 0 ? ` · aura ${selectedStats.auraDps}/s` : ''}</li>
                 <li>{selected.kills} kills</li>
               </ul>
+              {canSpecialize(selected) && (
+                <div className="spec-choices">
+                  <p className="spec-heading">⭐ Choose a specialization (Lv 4, permanent)</p>
+                  <div className="spec-grid">
+                    {SPEC_DEFS[selected.type].map((def) => (
+                      <button key={def.id} className="spec-card" disabled={hud.gold < specCost(selected)}
+                        onClick={() => { specializeTower(gameRef.current, selected, def.id); sync(); }}>
+                        <span className="spec-card-name">{def.icon} {def.name}</span>
+                        <span className="spec-card-desc">{def.desc}</span>
+                        <span className="spec-card-cost">🪙 {specCost(selected)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="controls">
+                {!canSpecialize(selected) && (
                 <button className="primary grow" disabled={upCost === null || hud.gold < upCost}
                   onClick={() => { upgradeTower(gameRef.current, selected); sync(); }}>
                   {upCost === null ? 'Max level' : `⬆ Upgrade · 🪙 ${upCost}`}
                 </button>
+                )}
                 <button onClick={() => { sellTower(gameRef.current, selected); selectTower(null); sync(); }}>
                   Sell · 🪙 {sellValue(selected)}
                 </button>
@@ -323,10 +436,12 @@ export default function App() {
             <p>
               Enemies follow the dirt path from the portal to your castle gate. Build towers beside the path,
               earn gold for every kill, and don't let your ❤️ reach zero. Survive {TOTAL_WAVES} waves to win —
-              bosses arrive every 5 waves. Armored enemies shrug off small hits, so answer them with cannons;
-              frost towers slow fast runners for everyone else. Tap a placed tower to upgrade (max Lv {MAX_LEVEL})
-              or sell it. Keys: <kbd>1</kbd>–<kbd>3</kbd> build, <kbd>Space</kbd> start/pause, <kbd>F</kbd> speed,{' '}
-              <kbd>Esc</kbd> cancel.
+              bosses arrive every 5 waves. Armored enemies shrug off small hits (cannons, snipers); wraiths hide
+              behind an energy shield (poison bypasses it); teslas arc through clusters; frost slows runners.
+              Tap a placed tower to upgrade to Lv 3, then choose one of two specializations at Lv {MAX_LEVEL},
+              or sell it. Specials: ☄️ Meteor (tap a target), ❄️ Freeze Wave, 💰 Gold Rush — each on a cooldown.
+              Keys: <kbd>1</kbd>–<kbd>6</kbd> build, <kbd>Q</kbd>/<kbd>W</kbd>/<kbd>E</kbd> specials,{' '}
+              <kbd>Space</kbd> start/pause, <kbd>F</kbd> speed, <kbd>Esc</kbd> cancel.
             </p>
           </details>
         </aside>
