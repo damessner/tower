@@ -1,6 +1,6 @@
 # Tower Defense Game Design Baseline
 
-Status: **Baseline v0.4 — Greenfield, Desert, and Frostpeak balance checked**. The approved scope is four maps, sixteen towers, and twelve enemies. Numeric values below are implementation and balancing targets, not final shipped balance.
+Status: **Baseline v0.5 — all four maps balance checked**. The approved scope is four maps, sixteen towers, and twelve enemies. Numeric values below are implementation and balancing targets, not final shipped balance.
 
 ## 1. Product target
 
@@ -50,7 +50,7 @@ All maps use a 16 × 10 grid. Paths may begin and end just outside the grid. Tow
 | 1 | Greenfield | 20 / 400 | 11 | Arrow, Cannon, Frost, Tesla | Grunt, Runner, Tank, Boss | Available at install |
 | 2 | Desert Ruins | 50 / 700 | 11 | Mortar, Flame, Sniper, Venom | Scarab, Sandworm | Complete Greenfield |
 | 3 | Frostpeak | 50 / 700 | 12 | Glacier, Storm, Prism, Drone | Yeti, Wisp, Snowstalker | Complete Desert Ruins |
-| 4 | Void Citadel | 20 / 400 defaults | 13 | Singularity, Railgun, Inferno, Chrono | Phantom, Riftling, Devourer | Complete Frostpeak |
+| 4 | Void Citadel | 50 / 1000 | 13 | Singularity, Railgun, Inferno, Chrono | Phantom, Riftling, Devourer | Complete Frostpeak |
 
 Each map has ten waves. Waves 1–2 teach the map, waves 3–5 introduce its enemies, waves 6–9 mix previous and new threats, and wave 10 is the map finale:
 
@@ -73,12 +73,13 @@ Exact wave counts, delays, and spawn intervals are runtime content and must vali
 - Burn and poison apply in fixed 0.5-second ticks. Reapplication replaces the same effect type instead of stacking indefinitely while preserving progress toward the next tick.
 - Chain attacks cannot hit the same enemy twice during one attack.
 - Beam and piercing attacks damage each enemy at most once per attack.
-- Gravity pulls enemies backward along the path by at most 0.5 cell per effect.
+- Gravity damages the primary target and pulls targetable enemies in tower range backward along the path by at most 0.5 cell per effect, clamped at the path start.
 - Burrowed enemies continue moving but cannot be targeted.
-- Blinks move enemies forward along the path by at most 1 cell and cannot move them past the base.
-- Shields absorb damage before health and do not regenerate unless explicitly configured.
+- Blinks move enemies forward along the path by at most 1 cell and cannot move them past the base. Freeze prevents scheduled blinks.
+- Shields absorb damage before armor and health and do not regenerate unless explicitly configured.
 - Speed auras affect other enemies, not the source itself.
-- Boss and spawner behaviors can coexist on the same enemy.
+- Meteor attacks use their configured splash radius. Time bubbles slow every targetable enemy in tower range using the configured remaining-speed factor.
+- Boss and spawner behaviors can coexist on the same enemy. Spawned enemies use their normal health, bounties, leaks, and wave-clear requirements.
 
 ## 6. Tower content baseline
 
@@ -98,10 +99,10 @@ Range is measured in grid cells. Damage and cooldown values match the visual pro
 | storm | Frostpeak | 325 | 3.0 | 32 | 1.8s | Strike up to 5 targets |
 | prism | Frostpeak | 350 | 3.8 | 24 | 0.9s | Piercing beam |
 | drone | Frostpeak | 300 | 2.5 | 14 | 0.4s | Autonomous attack from any angle |
-| singularity | Void Citadel | 400 | 2.7 | 16 | 2.2s | Pull toward the effect center |
+| singularity | Void Citadel | 400 | 2.7 | 16 | 2.2s | Pull enemies in range backward by 0.5 cell |
 | railgun | Void Citadel | 500 | 5.0 | 120 | 2.8s | Pierce every target in a line |
 | inferno | Void Citadel | 450 | 3.2 | 100 | 3.0s | Meteor splash, 1.5-cell radius |
-| chrono | Void Citadel | 375 | 2.4 | 4 | 1.5s | 65% slow time bubble |
+| chrono | Void Citadel | 375 | 2.4 | 4 | 1.5s | Time bubble with 0.65 remaining-speed factor |
 
 ## 7. Enemy content baseline
 
@@ -119,8 +120,8 @@ Health and speed values match the visual prototype. Bounty and leak damage are n
 | wisp | Frostpeak | 90 | 2.0× | 12 | 1 | 25% evasion |
 | snowstalker | Frostpeak | 240 | 1.4× | 30 | 1 | Nearby allies gain 15% speed |
 | phantom | Void Citadel | 380 | 0.9× | 50 | 2 | 200-point shield |
-| riftling | Void Citadel | 160 | 1.7× | 22 | 1 | Blink forward every 4s |
-| devourer | Void Citadel | 2400 | 0.35× | 300 | 10 | Final boss; spawns Riftlings |
+| riftling | Void Citadel | 160 | 1.7× | 22 | 1 | Blink 1 cell forward every 4s |
+| devourer | Void Citadel | 2400 | 0.35× | 300 | 10 | Final boss; spawns 2 Riftlings every 6s |
 
 ## 8. Runtime decisions
 
@@ -145,4 +146,4 @@ Greenfield must support the complete loop with Arrow, Cannon, Frost, and Tesla a
 
 ## 10. Review notes
 
-The scope and unlock structure are approved for implementation. Starting gold increased from 300 to 400 after the first headless Greenfield strategy could not fund adequate coverage by wave 4; 400 passes the same ten-wave strategy. Desert uses a lighter wave curve and per-map overrides of 50 lives and 700 gold after 20-life runs and 500/600-gold runs failed late; the canonical 50/700 strategy wins all ten waves. Frostpeak retains its original wave curve and uses 50 lives / 700 gold after 500 and 600 gold failed by wave 5; 700 passes all ten waves. Other costs, bounties, leak damage, upgrade scaling, and wave bonuses remain baseline values for further balancing, not immutable final values.
+The scope and unlock structure are approved for implementation. Starting gold increased from 300 to 400 after the first headless Greenfield strategy could not fund adequate coverage by wave 4; 400 passes the same ten-wave strategy. Desert uses a lighter wave curve and per-map overrides of 50 lives and 700 gold after 20-life runs and 500/600-gold runs failed late; the canonical 50/700 strategy wins all ten waves. Frostpeak retains its original wave curve and uses 50 lives / 700 gold after 500 and 600 gold failed by wave 5; 700 passes all ten waves. Void Citadel retains its original wave curve and uses 50 lives / 1000 gold after 700 gold failed on wave 5; 1000 passes all ten waves. Other costs, bounties, leak damage, upgrade scaling, and wave bonuses remain baseline values for further balancing, not immutable final values.

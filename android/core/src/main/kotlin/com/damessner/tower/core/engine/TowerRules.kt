@@ -3,6 +3,7 @@ package com.damessner.tower.core.engine
 import com.damessner.tower.core.model.TowerDefinition
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlin.math.floor
@@ -40,3 +41,6 @@ fun JsonObject.doubleParameter(name: String, default: Double): Double =
 
 fun JsonObject.intParameter(name: String, default: Int): Int =
     (this[name] as? JsonPrimitive)?.intOrNull ?: default
+
+fun JsonObject.stringParameter(name: String, default: String): String =
+    (this[name] as? JsonPrimitive)?.contentOrNull ?: default

@@ -43,9 +43,16 @@ fun EnemySprite(
     val wispInner = remember { enemySvgPath("M32 20 C38 27 40 33 36 41 C34 45 32 47 32 47 C27 42 25 36 27 31 C29 27 31 24 32 20 Z") }
     val snowstalkerHead = remember { enemySvgPath("M40 24 L57 32 L40 42 L44 33 Z") }
     val snowstalkerTail = remember { enemySvgPath("M12 30 L4 20 L17 24") }
+    val phantomBody = remember {
+        enemySvgPath("M32 6 C44 6 50 17 50 30 L50 54 L42 48 L35 55 L28 48 L20 55 L14 48 L14 30 C14 17 20 6 32 6 Z")
+    }
+    val riftlingCore = remember { enemySvgPath("M32 5 L52 32 L32 59 L12 32 Z") }
+    val riftlingInner = remember { enemySvgPath("M32 17 L43 32 L32 47 L21 32 Z") }
 
     Canvas(modifier) {
         val barHeight = 4.dp.toPx()
+        val shieldBarHeight = if (enemy.maxShield > 0.0) 3.dp.toPx() else 0f
+        val totalBarHeight = barHeight + shieldBarHeight
         val healthRatio = (enemy.health / enemy.maxHealth).toFloat().coerceIn(0f, 1f)
         drawRoundRect(
             color = Color(0xFF0B1120),
@@ -59,10 +66,25 @@ fun EnemySprite(
             size = Size(size.width * healthRatio, barHeight),
             cornerRadius = CornerRadius(barHeight / 2f),
         )
+        if (shieldBarHeight > 0f) {
+            val shieldRatio = (enemy.shield / enemy.maxShield).toFloat().coerceIn(0f, 1f)
+            drawRoundRect(
+                color = Color(0xFF0B1120),
+                topLeft = Offset(0f, barHeight),
+                size = Size(size.width, shieldBarHeight),
+                cornerRadius = CornerRadius(shieldBarHeight / 2f),
+            )
+            drawRoundRect(
+                color = Color(0xFF67E8F9),
+                topLeft = Offset(0f, barHeight),
+                size = Size(size.width * shieldRatio, shieldBarHeight),
+                cornerRadius = CornerRadius(shieldBarHeight / 2f),
+            )
+        }
 
-        val factor = minOf(size.width, size.height - barHeight) / 64f
+        val factor = minOf(size.width, size.height - totalBarHeight) / 64f
         withTransform({
-            translate(0f, barHeight)
+            translate(0f, totalBarHeight)
             scale(factor, factor)
         }) {
             when (definition.id) {
@@ -171,6 +193,63 @@ fun EnemySprite(
                     drawCircle(Color(0xFF0B1120), 2.3f, Offset(49f, 30f))
                     drawLine(accent.copy(alpha = 0.7f), Offset(18f, 27f), Offset(25f, 33f), 1.5f)
                     drawLine(accent.copy(alpha = 0.7f), Offset(25f, 33f), Offset(18f, 39f), 1.5f)
+                }
+                "phantom" -> {
+                    drawCircle(color.copy(alpha = 0.12f), 25f, Offset(32f, 32f))
+                    drawPath(phantomBody, color.copy(alpha = 0.9f))
+                    drawPath(phantomBody, accent, style = Stroke(1.5f, join = StrokeJoin.Round))
+                    drawOval(accent.copy(alpha = 0.35f), Offset(20f, 20f), Size(24f, 18f))
+                    drawCircle(Color(0xFF0B1120), 2.5f, Offset(27f, 28f))
+                    drawCircle(Color(0xFF0B1120), 2.5f, Offset(38f, 28f))
+                    drawLine(accent, Offset(14f, 35f), Offset(6f, 42f), 3f, StrokeCap.Round)
+                    drawLine(accent, Offset(50f, 35f), Offset(58f, 42f), 3f, StrokeCap.Round)
+                }
+                "riftling" -> {
+                    if (EnemyBehavior.BLINKING in definition.behaviors) {
+                        drawCircle(
+                            color = accent.copy(alpha = 0.65f),
+                            radius = 27f,
+                            center = Offset(32f, 32f),
+                            style = Stroke(
+                                width = 1.5f,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)),
+                            ),
+                        )
+                    }
+                    drawPath(riftlingCore, color.copy(alpha = 0.85f))
+                    drawPath(riftlingCore, accent, style = Stroke(1.5f, join = StrokeJoin.Round))
+                    drawPath(riftlingInner, accent.copy(alpha = 0.8f))
+                    drawCircle(Color(0xFF0B1120), 5f, Offset(32f, 32f))
+                    drawCircle(accent, 2f, Offset(32f, 32f))
+                }
+                "devourer" -> {
+                    if (EnemyBehavior.SPAWNER in definition.behaviors) {
+                        drawCircle(
+                            color = accent.copy(alpha = 0.55f),
+                            radius = 29f,
+                            center = Offset(32f, 32f),
+                            style = Stroke(
+                                width = 1.5f,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 5f)),
+                            ),
+                        )
+                    }
+                    for (index in 0 until 12) {
+                        rotate(degrees = index * 30f, pivot = Offset(32f, 32f)) {
+                            drawLine(color, Offset(32f, 32f), Offset(32f, 7f), 5f, StrokeCap.Round)
+                        }
+                    }
+                    drawCircle(color, 21f, Offset(32f, 32f))
+                    drawCircle(accent, 21f, Offset(32f, 32f), style = Stroke(2f))
+                    drawCircle(Color(0xFF050816), 13f, Offset(32f, 32f))
+                    drawCircle(accent, 13f, Offset(32f, 32f), style = Stroke(2f))
+                    for (index in 0 until 8) {
+                        rotate(degrees = index * 45f, pivot = Offset(32f, 32f)) {
+                            drawLine(accent, Offset(28f, 20f), Offset(32f, 25f), 2f, StrokeCap.Round)
+                            drawLine(accent, Offset(36f, 20f), Offset(32f, 25f), 2f, StrokeCap.Round)
+                        }
+                    }
+                    drawCircle(color.copy(alpha = 0.8f), 5f, Offset(32f, 32f))
                 }
                 else -> {
                     drawCircle(color, 18f, Offset(32f, 32f))

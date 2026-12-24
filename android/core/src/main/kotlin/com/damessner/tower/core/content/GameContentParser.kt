@@ -1,9 +1,14 @@
 package com.damessner.tower.core.content
 
 import com.damessner.tower.core.model.Cell
+import com.damessner.tower.core.model.EnemyBehavior
 import com.damessner.tower.core.model.GameContent
 import com.damessner.tower.core.model.GameMap
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 
 class ContentValidationException(message: String) : IllegalArgumentException(message)
 
@@ -66,6 +71,16 @@ class GameContentParser(private val json: Json = Json) {
             checkThat(enemy.introducedMap in mapIds) { "Enemy ${enemy.id} references an unknown map" }
             checkThat(enemy.health > 0.0 && enemy.speed > 0.0) { "Enemy ${enemy.id} has invalid stats" }
             checkThat(enemy.leakDamage > 0) { "Enemy ${enemy.id} has invalid leak damage" }
+            if (EnemyBehavior.SPAWNER in enemy.behaviors) {
+                val spawnEnemy = (enemy.parameters["spawnEnemy"] as? JsonPrimitive)?.contentOrNull
+                val spawnInterval = (enemy.parameters["spawnInterval"] as? JsonPrimitive)?.doubleOrNull
+                val spawnCount = (enemy.parameters["spawnCount"] as? JsonPrimitive)?.intOrNull
+                checkThat(spawnEnemy in enemyIds) { "Enemy ${enemy.id} references an unknown spawned enemy" }
+                checkThat(spawnInterval != null && spawnInterval > 0.0) {
+                    "Enemy ${enemy.id} has an invalid spawn interval"
+                }
+                checkThat(spawnCount != null && spawnCount > 0) { "Enemy ${enemy.id} has an invalid spawn count" }
+            }
             checkColor(enemy.color, "enemy ${enemy.id} color")
             checkColor(enemy.accent, "enemy ${enemy.id} accent")
         }

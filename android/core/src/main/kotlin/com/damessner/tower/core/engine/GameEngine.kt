@@ -187,10 +187,37 @@ class GameEngine(
         )
         spawnDueEnemies()
         updateBurrow()
+        updateBlink()
         moveEnemies(deltaSeconds)
         if (state.status == MatchStatus.LOST) return
         fireTowers(deltaSeconds)
+        spawnFromDevourers()
         completeWaveIfReady()
+    }
+
+    private fun createEnemy(
+        definition: EnemyDefinition,
+        id: Long,
+        distance: Double = 0.0,
+    ): EnemyState {
+        val shield = definition.parameters.doubleParameter("shield", 0.0)
+        return EnemyState(
+            id = id,
+            definitionId = definition.id,
+            health = definition.health,
+            maxHealth = definition.health,
+            distance = distance,
+            armor = definition.parameters.doubleParameter("armor", 0.0),
+            bounty = definition.bounty,
+            leakDamage = definition.leakDamage,
+            nextBurrowAt = state.elapsedSeconds + definition.parameters.doubleParameter("burrowInterval", 0.0),
+            slowResistance = definition.parameters.doubleParameter("slowResistance", 0.0),
+            evasion = definition.parameters.doubleParameter("evasion", 0.0),
+            shield = shield,
+            maxShield = shield,
+            nextBlinkAt = state.elapsedSeconds + definition.parameters.doubleParameter("blinkInterval", 0.0),
+            nextSpawnAt = state.elapsedSeconds + definition.parameters.doubleParameter("spawnInterval", 0.0),
+        )
     }
 
     private fun spawnDueEnemies() {
@@ -199,20 +226,7 @@ class GameEngine(
         val enemies = state.enemies.toMutableList()
         while (cursor < state.spawnQueue.size && state.spawnQueue[cursor].time <= state.waveSeconds + EPSILON) {
             val spawn = state.spawnQueue[cursor]
-            val definition = enemyDefinition(spawn.enemyId)
-            enemies += EnemyState(
-                id = nextEnemyId,
-                definitionId = definition.id,
-                health = definition.health,
-                maxHealth = definition.health,
-                distance = 0.0,
-                armor = definition.parameters.doubleParameter("armor", 0.0),
-                bounty = definition.bounty,
-                leakDamage = definition.leakDamage,
-                nextBurrowAt = definition.parameters.doubleParameter("burrowInterval", 0.0),
-                slowResistance = definition.parameters.doubleParameter("slowResistance", 0.0),
-                evasion = definition.parameters.doubleParameter("evasion", 0.0),
-            )
+            enemies += createEnemy(enemyDefinition(spawn.enemyId), nextEnemyId)
             nextEnemyId += 1
             cursor += 1
         }
@@ -239,6 +253,26 @@ class GameEngine(
                     )
                 } else {
                     enemy
+                }
+            },
+        )
+    }
+
+    private fun updateBlink() {
+        state = state.copy(
+            enemies = state.enemies.map { enemy ->
+                val definition = enemyDefinition(enemy.definitionId)
+                val interval = definition.parameters.doubleParameter("blinkInterval", 0.0)
+                val blinkCells = definition.parameters.doubleParameter("blinkCells", 0.0).coerceIn(0.0, 1.0)
+                if (interval <= 0.0 || blinkCells <= 0.0 || state.elapsedSeconds < enemy.freezeUntil ||
+                    state.elapsedSeconds + EPSILON < enemy.nextBlinkAt
+                ) {
+                    enemy
+                } else {
+                    enemy.copy(
+                        distance = min(pathGeometry.totalLength, enemy.distance + blinkCells),
+                        nextBlinkAt = state.elapsedSeconds + interval,
+                    )
                 }
             },
         )
@@ -314,17 +348,28 @@ class GameEngine(
             if (enemyIndex < 0) return
             val enemy = enemies[enemyIndex]
             if (allowEvasion && isEvaded(enemy, towerId)) return
-            val damage = (rawDamage - enemy.armor).coerceAtLeast(1.0).coerceAtMost(enemy.health)
+            val shieldDamage = min(rawDamage, enemy.shield)
+            val remainingDamage = rawDamage - shieldDamage
+            val healthDamage = if (remainingDamage <= 0.0) {
+                0.0
+            } else {
+                (remainingDamage - enemy.armor).coerceAtLeast(1.0).coerceAtMost(enemy.health)
+            }
+            val damage = shieldDamage + healthDamage
             val towerIndex = towers.indexOfFirst { it.id == towerId }
             towers[towerIndex] = towers[towerIndex].copy(
                 damageDealt = towers[towerIndex].damageDealt + damage,
             )
-            if (damage >= enemy.health) {
+            val remainingHealth = enemy.health - healthDamage
+            if (remainingHealth <= 0.0) {
                 enemies.removeAt(enemyIndex)
                 gold += enemy.bounty
                 towers[towerIndex] = towers[towerIndex].copy(kills = towers[towerIndex].kills + 1)
             } else {
-                enemies[enemyIndex] = enemy.copy(health = enemy.health - damage)
+                enemies[enemyIndex] = enemy.copy(
+                    health = remainingHealth,
+                    shield = enemy.shield - shieldDamage,
+                )
             }
         }
 
@@ -479,7 +524,7 @@ class GameEngine(
             when (definition.behavior) {
                 TowerBehavior.SINGLE_TARGET, TowerBehavior.AUTONOMOUS ->
                     dealDamage(target.id, stats.damage, tower.id)
-                TowerBehavior.SPLASH -> {
+                TowerBehavior.SPLASH, TowerBehavior.METEOR -> {
                     val center = pathGeometry.positionAt(target.distance)
                     val radius = definition.parameters.doubleParameter("splashRadius", 0.8) * stats.effectScale
                     val targets = enemies.filter {
@@ -487,16 +532,36 @@ class GameEngine(
                     }.map { it.id }
                     targets.forEach { dealDamage(it, stats.damage, tower.id) }
                 }
+                TowerBehavior.GRAVITY -> {
+                    dealDamage(target.id, stats.damage, tower.id)
+                    val pullCells = definition.parameters.doubleParameter("pullCells", 0.5).coerceIn(0.0, 0.5)
+                    for (enemyIndex in enemies.indices) {
+                        val enemy = enemies[enemyIndex]
+                        if (isTargetable(enemy) && distanceToTower(tower, enemy) <= stats.range) {
+                            enemies[enemyIndex] = enemy.copy(
+                                distance = (enemy.distance - pullCells).coerceAtLeast(0.0),
+                            )
+                        }
+                    }
+                }
                 TowerBehavior.SLOW -> {
                     dealDamage(target.id, stats.damage, tower.id)
                     applySlow(target.id, definition, stats)
+                }
+                TowerBehavior.TIME_BUBBLE -> {
+                    dealDamage(target.id, stats.damage, tower.id)
+                    val targets = enemies.filter {
+                        isTargetable(it) && distanceToTower(tower, it) <= stats.range
+                    }.map { it.id }
+                    targets.forEach { applySlow(it, definition, stats) }
                 }
                 TowerBehavior.FREEZE -> {
                     val center = pathGeometry.positionAt(target.distance)
                     dealDamage(target.id, stats.damage, tower.id)
                     applyFreeze(center, definition, stats)
                 }
-                TowerBehavior.BEAM -> dealBeamDamage(tower, target, definition, stats)
+                TowerBehavior.BEAM, TowerBehavior.PIERCE ->
+                    dealBeamDamage(tower, target, definition, stats)
                 TowerBehavior.BURN -> {
                     dealDamage(target.id, stats.damage, tower.id)
                     applyDamageOverTime(target.id, DamageOverTimeType.BURN, definition, stats, tower.id)
@@ -531,6 +596,40 @@ class GameEngine(
         }
 
         state = state.copy(enemies = enemies, towers = towers, gold = gold)
+    }
+
+    private fun spawnFromDevourers() {
+        val dueSources = state.enemies.filter { enemy ->
+            val definition = enemyDefinition(enemy.definitionId)
+            val interval = definition.parameters.doubleParameter("spawnInterval", 0.0)
+            EnemyBehavior.SPAWNER in definition.behaviors && interval > 0.0 &&
+                state.elapsedSeconds + EPSILON >= enemy.nextSpawnAt
+        }
+        if (dueSources.isEmpty()) return
+
+        val dueSourceIds = dueSources.mapTo(mutableSetOf()) { it.id }
+        val enemies = state.enemies.map { enemy ->
+            if (enemy.id !in dueSourceIds) {
+                enemy
+            } else {
+                val interval = enemyDefinition(enemy.definitionId).parameters.doubleParameter("spawnInterval", 0.0)
+                enemy.copy(nextSpawnAt = state.elapsedSeconds + interval)
+            }
+        }.toMutableList()
+        var nextEnemyId = state.nextEnemyId
+
+        dueSources.forEach { source ->
+            val definition = enemyDefinition(source.definitionId)
+            val childId = definition.parameters.stringParameter("spawnEnemy", "")
+            if (childId.isEmpty()) return@forEach
+            val childDefinition = enemyDefinition(childId)
+            val count = definition.parameters.intParameter("spawnCount", 1).coerceAtLeast(0)
+            repeat(count) {
+                enemies += createEnemy(childDefinition, nextEnemyId, source.distance)
+                nextEnemyId += 1
+            }
+        }
+        state = state.copy(enemies = enemies, nextEnemyId = nextEnemyId)
     }
 
     private fun completeWaveIfReady() {

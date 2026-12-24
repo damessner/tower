@@ -868,6 +868,8 @@
       "order": 4,
       "name": "Void Citadel",
       "description": "A compact serpentine for advanced towers.",
+      "startingGold": 1000,
+      "startingLives": 50,
       "unlockAfter": "frostpeak",
       "path": [
         [

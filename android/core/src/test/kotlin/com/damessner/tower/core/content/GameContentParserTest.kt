@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -30,6 +31,8 @@ class GameContentParserTest {
         assertEquals(50, content.maps[1].startingLives)
         assertEquals(700, content.maps[2].startingGold)
         assertEquals(50, content.maps[2].startingLives)
+        assertEquals(1000, content.maps[3].startingGold)
+        assertEquals(50, content.maps[3].startingLives)
     }
 
     @Test
@@ -62,6 +65,22 @@ class GameContentParserTest {
             val path = map.getValue("path").jsonArray.toMutableList()
             path[1] = JsonArray(listOf(JsonPrimitive(3), JsonPrimitive(2)))
             map["path"] = JsonArray(path)
+        }
+
+        assertThrows(ContentValidationException::class.java) { parser.parse(broken) }
+    }
+
+    @Test
+    fun rejectsUnknownSpawnerEnemy() {
+        val broken = mutateRoot { root ->
+            val enemies = root.getValue("enemies").jsonArray.toMutableList()
+            val index = enemies.indexOfFirst { it.jsonObject.getValue("id").jsonPrimitive.content == "devourer" }
+            val enemy = enemies[index].jsonObject.toMutableMap()
+            val parameters = enemy.getValue("parameters").jsonObject.toMutableMap()
+            parameters["spawnEnemy"] = JsonPrimitive("missing")
+            enemy["parameters"] = JsonObject(parameters)
+            enemies[index] = JsonObject(enemy)
+            root["enemies"] = JsonArray(enemies)
         }
 
         assertThrows(ContentValidationException::class.java) { parser.parse(broken) }

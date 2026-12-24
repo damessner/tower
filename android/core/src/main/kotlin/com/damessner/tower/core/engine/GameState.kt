@@ -34,6 +34,10 @@ data class EnemyState(
     val freezeUntil: Double = 0.0,
     val slowResistance: Double = 0.0,
     val evasion: Double = 0.0,
+    val shield: Double = 0.0,
+    val maxShield: Double = 0.0,
+    val nextBlinkAt: Double = 0.0,
+    val nextSpawnAt: Double = 0.0,
 )
 
 data class TowerState(

@@ -1,6 +1,6 @@
 # Tower Android game
 
-Step 5 adds Frostpeak and its behavior set. Greenfield, Desert Ruins, and Frostpeak are playable; Void Citadel remains a preview until its behaviors are implemented.
+Step 6 adds Void Citadel and its behavior set. All four maps and the full roster of sixteen towers and twelve enemies are playable.
 
 ## Modules
 
@@ -44,6 +44,14 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 - Original ten-wave curve with 50 lives / 700 starting gold.
 - Yeti, Wisp, and Snowstalker sprites plus freeze, aura, slow, burn, and poison indicators.
 
-All playable maps support placement during combat, upgrades, five targeting modes, selling, pause/resume, persistent speed, victory, defeat, restart, and progression saves. Palettes are filtered to supported behaviors so Void Citadel content cannot crash a match.
+### Void Citadel
 
-The simulation exposes frame-driven advancement and deterministic `advanceSimulation`. Baseline-budget strategies win all ten waves on all three playable maps. Void Citadel behaviors and gameplay remain for the next content step.
+- Adds Singularity, Railgun, Inferno, and Chrono, completing the sixteen-tower roster.
+- Singularity pulls enemies in range backward, Railgun pierces aligned targets, Inferno deals meteor splash damage, and Chrono slows groups in range.
+- Phantom shields absorb damage before health, Riftlings blink on a fixed schedule unless frozen, and Devourers spawn Riftlings that still count toward wave completion.
+- Original ten-wave curve with 50 lives / 1000 starting gold.
+- Phantom, Riftling, and Devourer sprites plus shield, blink, and spawner indicators.
+
+All playable maps support placement during combat, upgrades, five targeting modes, selling, pause/resume, persistent speed, victory, defeat, restart, and progression saves.
+
+The simulation exposes frame-driven advancement and deterministic `advanceSimulation`. Baseline-budget strategies win all ten waves on all four playable maps.
