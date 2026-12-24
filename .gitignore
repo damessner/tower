@@ -1,2 +1,6 @@
 node_modules/
 dist/
+tower.apk
+*.keystore
+android/build/
+android/app/assets/index.html

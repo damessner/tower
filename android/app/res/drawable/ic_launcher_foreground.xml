@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- moon -->
+    <path
+        android:fillColor="#F4F1E8"
+        android:pathData="M78,14 a11,11 0 1,0 0.1,0 M82,10 a9,9 0 1,1 -0.1,0"
+        android:fillType="evenOdd" />
+    <!-- side turrets -->
+    <path
+        android:fillColor="#C9962E"
+        android:pathData="M24,88 L24,52 L20,52 L20,44 L27,44 L27,38 L33,38 L33,44 L40,44 L40,52 L36,52 L36,88 Z" />
+    <path
+        android:fillColor="#C9962E"
+        android:pathData="M72,88 L72,52 L68,52 L68,44 L75,44 L75,38 L81,38 L81,44 L88,44 L88,52 L84,52 L84,88 Z" />
+    <!-- main tower -->
+    <path
+        android:fillColor="#E8B84B"
+        android:pathData="M38,90 L38,40 L33,40 L33,30 L42,30 L42,22 L50,22 L50,30 L58,30 L58,22 L66,22 L66,30 L75,30 L75,40 L70,40 L70,90 Z" />
+    <!-- roof flag -->
+    <path
+        android:fillColor="#B03A2E"
+        android:pathData="M54,22 L54,8 L68,12 L54,17 Z" />
+    <!-- gate -->
+    <path
+        android:fillColor="#080B12"
+        android:pathData="M47,90 L47,72 a7,7 0 0,1 14,0 L61,90 Z" />
+    <!-- windows -->
+    <path
+        android:fillColor="#080B12"
+        android:pathData="M50,44 h8 v10 h-8 Z M27,58 h6 v8 h-6 Z M75,58 h6 v8 h-6 Z" />
+    <!-- ground -->
+    <path
+        android:fillColor="#2E5E3A"
+        android:pathData="M12,90 h84 v6 h-84 Z" />
+</vector>

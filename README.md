@@ -92,3 +92,55 @@ your economy growing. Towers target the enemy furthest along the path.
 - `src/App.tsx` — input (mouse/touch/keyboard) and HUD.
 - `src/style.css` — dark theme, responsive layout (side panel on desktop,
   stacked with compact tower cards on phones).
+
+## Auto-update & releases
+
+The Android app (`at.damessner.tower`) is a thin shell around the web game:
+
+- **Game auto-update:** every push to `main` runs
+  [`.github/workflows/pages.yml`](.github/workflows/pages.yml), which builds
+  the game and deploys it to GitHub Pages at
+  <https://damessner.github.io/tower/>. The app loads that URL first
+  (cache-busting query, so `index.html` is always fresh), so balance tweaks
+  and new towers reach installed phones with no new APK. Offline, it falls
+  back to the copy bundled in the APK and says so.
+  One-time setup if Pages isn't on yet: repo **Settings → Pages → Build and
+  deployment → Source: GitHub Actions** (the workflow also tries to enable
+  it via `configure-pages`).
+- **App releases:** pushing a tag (`git tag v1.4 && git push origin v1.4`)
+  runs [`.github/workflows/release.yml`](.github/workflows/release.yml): it
+  builds the game, inlines it into a single HTML file
+  (`scripts/inline_dist.py` — Android WebView blocks external ES modules
+  from `file://`), builds `tower.apk` from the `android/` shell
+  (`android/build-apk.sh`, no Gradle), and publishes a GitHub Release with
+  the APK attached. Version name comes from the tag; version code is
+  `major*10000 + minor*100 + patch`.
+- **In-app update check:** once a day the app queries this repo's
+  `releases/latest` API; if the tag is newer than the installed version it
+  offers a **Download** button that opens the release APK in the browser.
+
+### Signing secret (so releases install as updates)
+
+Android only updates an app when the signature matches. The installed
+v1.2/v1.3 APKs were signed with a local debug keystore, so CI must use
+that same key. Add two repo secrets (**Settings → Secrets and variables →
+Actions**):
+
+| Secret | Value |
+| --- | --- |
+| `TOWER_KEYSTORE_BASE64` | `base64 -w0 debug.keystore` of the keystore that signed the installed app |
+| `TOWER_KEYSTORE_PASSWORD` | that keystore's password (`android` for the debug key) |
+
+The key alias is assumed to be `androiddebugkey`. Never commit the
+keystore itself (`.gitignore` covers `*.keystore`). Without the secret,
+the release workflow generates an ephemeral key and warns in the release
+notes that users must uninstall first.
+
+### Building the APK locally
+
+```sh
+npm ci
+npx tsc --noEmit && npx vite build --base=./
+python3 scripts/inline_dist.py
+KEYSTORE_PATH=/path/to/debug.keystore bash android/build-apk.sh
+```
