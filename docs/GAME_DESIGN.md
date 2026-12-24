@@ -108,7 +108,7 @@ Health and speed values match the visual prototype. Bounty and leak damage are n
 | --- | --- | ---: | ---: | ---: | ---: | --- |
 | grunt | Greenfield | 100 | 1.0× | 12 | 1 | Normal |
 | runner | Greenfield | 60 | 1.8× | 8 | 1 | Normal, fast |
-| tank | Greenfield | 300 | 0.6× | 35 | 2 | Armored |
+| tank | Greenfield | 300 | 0.6× | 35 | 2 | Armor reduces each hit by 3 |
 | boss | Greenfield | 1200 | 0.4× | 150 | 5 | Boss |
 | scarab | Desert Ruins | 180 | 1.2× | 22 | 1 | Armor reduces each hit by 4 |
 | sandworm | Desert Ruins | 420 | 0.7× | 50 | 3 | Periodically burrowed and untargetable |
@@ -124,6 +124,7 @@ Health and speed values match the visual prototype. Bounty and leak damage are n
 - Use stable string IDs in runtime content; numeric map order is for presentation only.
 - Keep simulation in pure Kotlin with a fixed-timestep update and deterministic targeting.
 - Render with Android UI tools separately from simulation state.
+- Store sprite colors and behavior parameters with runtime content so rendering does not duplicate game data.
 - Derive tower availability from unlocked map IDs rather than saving a second unlock list.
 - Version both content and save data so future migrations are explicit.
 - Validate IDs, map references, wave references, path cells, and plots in addition to JSON Schema validation.

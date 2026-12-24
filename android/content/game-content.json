@@ -1,0 +1,1701 @@
+{
+  "version": 1,
+  "settings": {
+    "startingLives": 20,
+    "startingGold": 300,
+    "waveClearBase": 20,
+    "waveClearPerWave": 5,
+    "sellRefund": 0.7,
+    "maxTowerLevel": 3
+  },
+  "maps": [
+    {
+      "id": "greenfield",
+      "order": 1,
+      "name": "Greenfield",
+      "description": "A gentle S-curve for learning the basics.",
+      "unlockAfter": null,
+      "path": [
+        [
+          -1,
+          1
+        ],
+        [
+          4,
+          1
+        ],
+        [
+          4,
+          7
+        ],
+        [
+          9,
+          7
+        ],
+        [
+          9,
+          3
+        ],
+        [
+          13,
+          3
+        ],
+        [
+          13,
+          8
+        ],
+        [
+          16,
+          8
+        ]
+      ],
+      "plots": [
+        [
+          3,
+          2
+        ],
+        [
+          5,
+          4
+        ],
+        [
+          3,
+          6
+        ],
+        [
+          6,
+          6
+        ],
+        [
+          7,
+          8
+        ],
+        [
+          8,
+          4
+        ],
+        [
+          11,
+          2
+        ],
+        [
+          11,
+          4
+        ],
+        [
+          12,
+          6
+        ],
+        [
+          14,
+          5
+        ],
+        [
+          14,
+          7
+        ]
+      ],
+      "theme": {
+        "field": "#0e1a13",
+        "path": "#54452e",
+        "accent": "#34d399"
+      },
+      "waves": [
+        {
+          "wave": 1,
+          "groups": [
+            {
+              "enemy": "grunt",
+              "count": 8,
+              "interval": 1,
+              "delay": 0
+            }
+          ]
+        },
+        {
+          "wave": 2,
+          "groups": [
+            {
+              "enemy": "grunt",
+              "count": 10,
+              "interval": 0.9,
+              "delay": 0
+            },
+            {
+              "enemy": "runner",
+              "count": 4,
+              "interval": 0.8,
+              "delay": 4
+            }
+          ]
+        },
+        {
+          "wave": 3,
+          "groups": [
+            {
+              "enemy": "runner",
+              "count": 10,
+              "interval": 0.6,
+              "delay": 0
+            },
+            {
+              "enemy": "grunt",
+              "count": 6,
+              "interval": 1,
+              "delay": 3
+            }
+          ]
+        },
+        {
+          "wave": 4,
+          "groups": [
+            {
+              "enemy": "tank",
+              "count": 3,
+              "interval": 3,
+              "delay": 0
+            },
+            {
+              "enemy": "grunt",
+              "count": 8,
+              "interval": 0.8,
+              "delay": 1
+            }
+          ]
+        },
+        {
+          "wave": 5,
+          "groups": [
+            {
+              "enemy": "runner",
+              "count": 12,
+              "interval": 0.5,
+              "delay": 0
+            },
+            {
+              "enemy": "tank",
+              "count": 4,
+              "interval": 2.5,
+              "delay": 5
+            }
+          ]
+        },
+        {
+          "wave": 6,
+          "groups": [
+            {
+              "enemy": "grunt",
+              "count": 12,
+              "interval": 0.7,
+              "delay": 0
+            },
+            {
+              "enemy": "runner",
+              "count": 8,
+              "interval": 0.6,
+              "delay": 2
+            },
+            {
+              "enemy": "tank",
+              "count": 4,
+              "interval": 2.5,
+              "delay": 5
+            }
+          ]
+        },
+        {
+          "wave": 7,
+          "groups": [
+            {
+              "enemy": "tank",
+              "count": 6,
+              "interval": 2,
+              "delay": 0
+            },
+            {
+              "enemy": "runner",
+              "count": 10,
+              "interval": 0.5,
+              "delay": 3
+            }
+          ]
+        },
+        {
+          "wave": 8,
+          "groups": [
+            {
+              "enemy": "boss",
+              "count": 1,
+              "interval": 1,
+              "delay": 0
+            },
+            {
+              "enemy": "grunt",
+              "count": 10,
+              "interval": 0.7,
+              "delay": 2
+            }
+          ]
+        },
+        {
+          "wave": 9,
+          "groups": [
+            {
+              "enemy": "tank",
+              "count": 8,
+              "interval": 1.8,
+              "delay": 0
+            },
+            {
+              "enemy": "runner",
+              "count": 12,
+              "interval": 0.45,
+              "delay": 2
+            },
+            {
+              "enemy": "boss",
+              "count": 1,
+              "interval": 1,
+              "delay": 6
+            }
+          ]
+        },
+        {
+          "wave": 10,
+          "groups": [
+            {
+              "enemy": "boss",
+              "count": 2,
+              "interval": 8,
+              "delay": 0
+            },
+            {
+              "enemy": "tank",
+              "count": 6,
+              "interval": 2,
+              "delay": 4
+            },
+            {
+              "enemy": "runner",
+              "count": 10,
+              "interval": 0.5,
+              "delay": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desert",
+      "order": 2,
+      "name": "Desert Ruins",
+      "description": "Long lanes reward artillery and precision.",
+      "unlockAfter": "greenfield",
+      "path": [
+        [
+          -1,
+          8
+        ],
+        [
+          3,
+          8
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          7,
+          2
+        ],
+        [
+          7,
+          6
+        ],
+        [
+          11,
+          6
+        ],
+        [
+          11,
+          1
+        ],
+        [
+          16,
+          1
+        ]
+      ],
+      "plots": [
+        [
+          1,
+          7
+        ],
+        [
+          2,
+          5
+        ],
+        [
+          4,
+          4
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          6,
+          3
+        ],
+        [
+          8,
+          4
+        ],
+        [
+          8,
+          7
+        ],
+        [
+          10,
+          5
+        ],
+        [
+          12,
+          3
+        ],
+        [
+          12,
+          2
+        ],
+        [
+          14,
+          2
+        ]
+      ],
+      "theme": {
+        "field": "#211708",
+        "path": "#8a5a2b",
+        "accent": "#fb923c"
+      },
+      "waves": [
+        {
+          "wave": 1,
+          "groups": [
+            {
+              "enemy": "scarab",
+              "count": 8,
+              "interval": 0.9,
+              "delay": 0
+            }
+          ]
+        },
+        {
+          "wave": 2,
+          "groups": [
+            {
+              "enemy": "scarab",
+              "count": 10,
+              "interval": 0.8,
+              "delay": 0
+            },
+            {
+              "enemy": "runner",
+              "count": 6,
+              "interval": 0.6,
+              "delay": 3
+            }
+          ]
+        },
+        {
+          "wave": 3,
+          "groups": [
+            {
+              "enemy": "sandworm",
+              "count": 2,
+              "interval": 4,
+              "delay": 0
+            },
+            {
+              "enemy": "scarab",
+              "count": 8,
+              "interval": 0.8,
+              "delay": 2
+            }
+          ]
+        },
+        {
+          "wave": 4,
+          "groups": [
+            {
+              "enemy": "tank",
+              "count": 4,
+              "interval": 2.5,
+              "delay": 0
+            },
+            {
+              "enemy": "scarab",
+              "count": 10,
+              "interval": 0.7,
+              "delay": 1
+            }
+          ]
+        },
+        {
+          "wave": 5,
+          "groups": [
+            {
+              "enemy": "sandworm",
+              "count": 3,
+              "interval": 3.5,
+              "delay": 0
+            },
+            {
+              "enemy": "runner",
+              "count": 10,
+              "interval": 0.5,
+              "delay": 2
+            }
+          ]
+        },
+        {
+          "wave": 6,
+          "groups": [
+            {
+              "enemy": "scarab",
+              "count": 12,
+              "interval": 0.6,
+              "delay": 0
+            },
+            {
+              "enemy": "sandworm",
+              "count": 3,
+              "interval": 3,
+              "delay": 3
+            },
+            {
+              "enemy": "tank",
+              "count": 4,
+              "interval": 2.5,
+              "delay": 6
+            }
+          ]
+        },
+        {
+          "wave": 7,
+          "groups": [
+            {
+              "enemy": "boss",
+              "count": 1,
+              "interval": 1,
+              "delay": 0
+            },
+            {
+              "enemy": "scarab",
+              "count": 10,
+              "interval": 0.7,
+              "delay": 2
+            }
+          ]
+        },
+        {
+          "wave": 8,
+          "groups": [
+            {
+              "enemy": "sandworm",
+              "count": 4,
+              "interval": 3,
+              "delay": 0
+            },
+            {
+              "enemy": "tank",
+              "count": 6,
+              "interval": 2,
+              "delay": 2
+            },
+            {
+              "enemy": "runner",
+              "count": 8,
+              "interval": 0.5,
+              "delay": 5
+            }
+          ]
+        },
+        {
+          "wave": 9,
+          "groups": [
+            {
+              "enemy": "boss",
+              "count": 2,
+              "interval": 7,
+              "delay": 0
+            },
+            {
+              "enemy": "sandworm",
+              "count": 4,
+              "interval": 3,
+              "delay": 2
+            },
+            {
+              "enemy": "scarab",
+              "count": 12,
+              "interval": 0.6,
+              "delay": 5
+            }
+          ]
+        },
+        {
+          "wave": 10,
+          "groups": [
+            {
+              "enemy": "sandworm",
+              "count": 6,
+              "interval": 2.5,
+              "delay": 0
+            },
+            {
+              "enemy": "boss",
+              "count": 2,
+              "interval": 8,
+              "delay": 5
+            },
+            {
+              "enemy": "tank",
+              "count": 6,
+              "interval": 2,
+              "delay": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "frostpeak",
+      "order": 3,
+      "name": "Frostpeak",
+      "description": "Switchbacks favor control and chain damage.",
+      "unlockAfter": "desert",
+      "path": [
+        [
+          -1,
+          2
+        ],
+        [
+          5,
+          2
+        ],
+        [
+          5,
+          8
+        ],
+        [
+          9,
+          8
+        ],
+        [
+          9,
+          4
+        ],
+        [
+          13,
+          4
+        ],
+        [
+          13,
+          7
+        ],
+        [
+          16,
+          7
+        ]
+      ],
+      "plots": [
+        [
+          2,
+          1
+        ],
+        [
+          3,
+          3
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          6,
+          6
+        ],
+        [
+          6,
+          7
+        ],
+        [
+          8,
+          6
+        ],
+        [
+          10,
+          5
+        ],
+        [
+          10,
+          3
+        ],
+        [
+          12,
+          3
+        ],
+        [
+          12,
+          5
+        ],
+        [
+          14,
+          6
+        ],
+        [
+          14,
+          8
+        ]
+      ],
+      "theme": {
+        "field": "#0d1b26",
+        "path": "#31566f",
+        "accent": "#67e8f9"
+      },
+      "waves": [
+        {
+          "wave": 1,
+          "groups": [
+            {
+              "enemy": "wisp",
+              "count": 8,
+              "interval": 0.7,
+              "delay": 0
+            }
+          ]
+        },
+        {
+          "wave": 2,
+          "groups": [
+            {
+              "enemy": "snowstalker",
+              "count": 6,
+              "interval": 1,
+              "delay": 0
+            },
+            {
+              "enemy": "wisp",
+              "count": 6,
+              "interval": 0.6,
+              "delay": 3
+            }
+          ]
+        },
+        {
+          "wave": 3,
+          "groups": [
+            {
+              "enemy": "yeti",
+              "count": 2,
+              "interval": 4,
+              "delay": 0
+            },
+            {
+              "enemy": "snowstalker",
+              "count": 6,
+              "interval": 0.9,
+              "delay": 2
+            }
+          ]
+        },
+        {
+          "wave": 4,
+          "groups": [
+            {
+              "enemy": "wisp",
+              "count": 12,
+              "interval": 0.5,
+              "delay": 0
+            },
+            {
+              "enemy": "yeti",
+              "count": 3,
+              "interval": 3.5,
+              "delay": 3
+            }
+          ]
+        },
+        {
+          "wave": 5,
+          "groups": [
+            {
+              "enemy": "snowstalker",
+              "count": 8,
+              "interval": 0.8,
+              "delay": 0
+            },
+            {
+              "enemy": "yeti",
+              "count": 4,
+              "interval": 3,
+              "delay": 2
+            },
+            {
+              "enemy": "runner",
+              "count": 8,
+              "interval": 0.5,
+              "delay": 5
+            }
+          ]
+        },
+        {
+          "wave": 6,
+          "groups": [
+            {
+              "enemy": "yeti",
+              "count": 5,
+              "interval": 2.8,
+              "delay": 0
+            },
+            {
+              "enemy": "wisp",
+              "count": 12,
+              "interval": 0.45,
+              "delay": 2
+            },
+            {
+              "enemy": "tank",
+              "count": 4,
+              "interval": 2.5,
+              "delay": 6
+            }
+          ]
+        },
+        {
+          "wave": 7,
+          "groups": [
+            {
+              "enemy": "boss",
+              "count": 1,
+              "interval": 1,
+              "delay": 0
+            },
+            {
+              "enemy": "snowstalker",
+              "count": 10,
+              "interval": 0.7,
+              "delay": 2
+            }
+          ]
+        },
+        {
+          "wave": 8,
+          "groups": [
+            {
+              "enemy": "yeti",
+              "count": 6,
+              "interval": 2.5,
+              "delay": 0
+            },
+            {
+              "enemy": "wisp",
+              "count": 14,
+              "interval": 0.4,
+              "delay": 2
+            },
+            {
+              "enemy": "snowstalker",
+              "count": 8,
+              "interval": 0.8,
+              "delay": 5
+            }
+          ]
+        },
+        {
+          "wave": 9,
+          "groups": [
+            {
+              "enemy": "yeti",
+              "count": 6,
+              "interval": 2.5,
+              "delay": 0
+            },
+            {
+              "enemy": "snowstalker",
+              "count": 12,
+              "interval": 0.6,
+              "delay": 2
+            },
+            {
+              "enemy": "boss",
+              "count": 2,
+              "interval": 7,
+              "delay": 6
+            }
+          ]
+        },
+        {
+          "wave": 10,
+          "groups": [
+            {
+              "enemy": "yeti",
+              "count": 8,
+              "interval": 2.2,
+              "delay": 0
+            },
+            {
+              "enemy": "wisp",
+              "count": 16,
+              "interval": 0.4,
+              "delay": 3
+            },
+            {
+              "enemy": "boss",
+              "count": 2,
+              "interval": 8,
+              "delay": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "void",
+      "order": 4,
+      "name": "Void Citadel",
+      "description": "A compact serpentine for advanced towers.",
+      "unlockAfter": "frostpeak",
+      "path": [
+        [
+          -1,
+          5
+        ],
+        [
+          2,
+          5
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          6,
+          1
+        ],
+        [
+          6,
+          8
+        ],
+        [
+          10,
+          8
+        ],
+        [
+          10,
+          3
+        ],
+        [
+          14,
+          3
+        ],
+        [
+          14,
+          6
+        ],
+        [
+          16,
+          6
+        ]
+      ],
+      "plots": [
+        [
+          1,
+          3
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          4,
+          2
+        ],
+        [
+          5,
+          4
+        ],
+        [
+          7,
+          6
+        ],
+        [
+          7,
+          7
+        ],
+        [
+          8,
+          7
+        ],
+        [
+          9,
+          4
+        ],
+        [
+          11,
+          2
+        ],
+        [
+          11,
+          4
+        ],
+        [
+          12,
+          4
+        ],
+        [
+          13,
+          5
+        ],
+        [
+          15,
+          5
+        ]
+      ],
+      "theme": {
+        "field": "#150f24",
+        "path": "#493265",
+        "accent": "#c084fc"
+      },
+      "waves": [
+        {
+          "wave": 1,
+          "groups": [
+            {
+              "enemy": "riftling",
+              "count": 8,
+              "interval": 0.7,
+              "delay": 0
+            }
+          ]
+        },
+        {
+          "wave": 2,
+          "groups": [
+            {
+              "enemy": "phantom",
+              "count": 4,
+              "interval": 2,
+              "delay": 0
+            },
+            {
+              "enemy": "riftling",
+              "count": 6,
+              "interval": 0.6,
+              "delay": 2
+            }
+          ]
+        },
+        {
+          "wave": 3,
+          "groups": [
+            {
+              "enemy": "yeti",
+              "count": 3,
+              "interval": 3,
+              "delay": 0
+            },
+            {
+              "enemy": "phantom",
+              "count": 4,
+              "interval": 2,
+              "delay": 2
+            }
+          ]
+        },
+        {
+          "wave": 4,
+          "groups": [
+            {
+              "enemy": "riftling",
+              "count": 12,
+              "interval": 0.5,
+              "delay": 0
+            },
+            {
+              "enemy": "phantom",
+              "count": 6,
+              "interval": 1.8,
+              "delay": 2
+            }
+          ]
+        },
+        {
+          "wave": 5,
+          "groups": [
+            {
+              "enemy": "phantom",
+              "count": 6,
+              "interval": 1.8,
+              "delay": 0
+            },
+            {
+              "enemy": "snowstalker",
+              "count": 8,
+              "interval": 0.8,
+              "delay": 2
+            },
+            {
+              "enemy": "riftling",
+              "count": 8,
+              "interval": 0.5,
+              "delay": 5
+            }
+          ]
+        },
+        {
+          "wave": 6,
+          "groups": [
+            {
+              "enemy": "boss",
+              "count": 2,
+              "interval": 7,
+              "delay": 0
+            },
+            {
+              "enemy": "phantom",
+              "count": 6,
+              "interval": 1.8,
+              "delay": 2
+            },
+            {
+              "enemy": "riftling",
+              "count": 8,
+              "interval": 0.5,
+              "delay": 5
+            }
+          ]
+        },
+        {
+          "wave": 7,
+          "groups": [
+            {
+              "enemy": "riftling",
+              "count": 14,
+              "interval": 0.45,
+              "delay": 0
+            },
+            {
+              "enemy": "yeti",
+              "count": 5,
+              "interval": 2.5,
+              "delay": 2
+            },
+            {
+              "enemy": "phantom",
+              "count": 6,
+              "interval": 1.8,
+              "delay": 5
+            }
+          ]
+        },
+        {
+          "wave": 8,
+          "groups": [
+            {
+              "enemy": "boss",
+              "count": 2,
+              "interval": 7,
+              "delay": 0
+            },
+            {
+              "enemy": "phantom",
+              "count": 8,
+              "interval": 1.6,
+              "delay": 2
+            },
+            {
+              "enemy": "riftling",
+              "count": 10,
+              "interval": 0.5,
+              "delay": 5
+            }
+          ]
+        },
+        {
+          "wave": 9,
+          "groups": [
+            {
+              "enemy": "devourer",
+              "count": 1,
+              "interval": 1,
+              "delay": 0
+            },
+            {
+              "enemy": "phantom",
+              "count": 8,
+              "interval": 1.6,
+              "delay": 2
+            },
+            {
+              "enemy": "riftling",
+              "count": 12,
+              "interval": 0.45,
+              "delay": 5
+            }
+          ]
+        },
+        {
+          "wave": 10,
+          "groups": [
+            {
+              "enemy": "devourer",
+              "count": 2,
+              "interval": 9,
+              "delay": 0
+            },
+            {
+              "enemy": "boss",
+              "count": 2,
+              "interval": 8,
+              "delay": 4
+            },
+            {
+              "enemy": "phantom",
+              "count": 8,
+              "interval": 1.6,
+              "delay": 6
+            },
+            {
+              "enemy": "riftling",
+              "count": 16,
+              "interval": 0.4,
+              "delay": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "towers": [
+    {
+      "id": "arrow",
+      "name": "Arrow Tower",
+      "color": "#34d399",
+      "accent": "#a7f3d0",
+      "unlockMap": "greenfield",
+      "cost": 100,
+      "range": 2.6,
+      "damage": 12,
+      "cooldown": 0.5,
+      "behavior": "single_target",
+      "targeting": "first",
+      "upgradeCosts": [
+        75,
+        125
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "cannon",
+      "name": "Cannon Tower",
+      "color": "#fb923c",
+      "accent": "#fed7aa",
+      "unlockMap": "greenfield",
+      "cost": 175,
+      "range": 2.2,
+      "damage": 40,
+      "cooldown": 1.6,
+      "behavior": "splash",
+      "targeting": "first",
+      "upgradeCosts": [
+        130,
+        220
+      ],
+      "parameters": {
+        "splashRadius": 0.8
+      }
+    },
+    {
+      "id": "frost",
+      "name": "Frost Tower",
+      "color": "#38bdf8",
+      "accent": "#bae6fd",
+      "unlockMap": "greenfield",
+      "cost": 150,
+      "range": 2.4,
+      "damage": 6,
+      "cooldown": 1,
+      "behavior": "slow",
+      "targeting": "first",
+      "upgradeCosts": [
+        115,
+        190
+      ],
+      "parameters": {
+        "slowFactor": 0.5,
+        "duration": 2
+      }
+    },
+    {
+      "id": "tesla",
+      "name": "Tesla Tower",
+      "color": "#c084fc",
+      "accent": "#e9d5ff",
+      "unlockMap": "greenfield",
+      "cost": 200,
+      "range": 2,
+      "damage": 20,
+      "cooldown": 1.2,
+      "behavior": "chain",
+      "targeting": "first",
+      "upgradeCosts": [
+        150,
+        250
+      ],
+      "parameters": {
+        "targets": 3
+      }
+    },
+    {
+      "id": "mortar",
+      "name": "Mortar Tower",
+      "color": "#f97316",
+      "accent": "#ffedd5",
+      "unlockMap": "desert",
+      "cost": 250,
+      "range": 3.4,
+      "damage": 70,
+      "cooldown": 2.4,
+      "behavior": "splash",
+      "targeting": "first",
+      "upgradeCosts": [
+        190,
+        315
+      ],
+      "parameters": {
+        "splashRadius": 1.2
+      }
+    },
+    {
+      "id": "flame",
+      "name": "Flame Tower",
+      "color": "#ef4444",
+      "accent": "#fecaca",
+      "unlockMap": "desert",
+      "cost": 175,
+      "range": 1.6,
+      "damage": 8,
+      "cooldown": 0.2,
+      "behavior": "burn",
+      "targeting": "first",
+      "upgradeCosts": [
+        130,
+        220
+      ],
+      "parameters": {
+        "burnDamage": 12,
+        "burnDuration": 3
+      }
+    },
+    {
+      "id": "sniper",
+      "name": "Sniper Tower",
+      "color": "#eab308",
+      "accent": "#fef08a",
+      "unlockMap": "desert",
+      "cost": 300,
+      "range": 4.5,
+      "damage": 90,
+      "cooldown": 2,
+      "behavior": "single_target",
+      "targeting": "strongest",
+      "upgradeCosts": [
+        225,
+        375
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "venom",
+      "name": "Venom Tower",
+      "color": "#84cc16",
+      "accent": "#d9f99d",
+      "unlockMap": "desert",
+      "cost": 200,
+      "range": 2.3,
+      "damage": 10,
+      "cooldown": 0.8,
+      "behavior": "poison",
+      "targeting": "first",
+      "upgradeCosts": [
+        150,
+        250
+      ],
+      "parameters": {
+        "poisonDamage": 30,
+        "poisonDuration": 5
+      }
+    },
+    {
+      "id": "glacier",
+      "name": "Glacier Tower",
+      "color": "#67e8f9",
+      "accent": "#cffafe",
+      "unlockMap": "frostpeak",
+      "cost": 275,
+      "range": 2.8,
+      "damage": 18,
+      "cooldown": 1.4,
+      "behavior": "freeze",
+      "targeting": "first",
+      "upgradeCosts": [
+        205,
+        345
+      ],
+      "parameters": {
+        "freezeDuration": 1,
+        "radius": 1
+      }
+    },
+    {
+      "id": "storm",
+      "name": "Storm Tower",
+      "color": "#818cf8",
+      "accent": "#e0e7ff",
+      "unlockMap": "frostpeak",
+      "cost": 325,
+      "range": 3,
+      "damage": 32,
+      "cooldown": 1.8,
+      "behavior": "chain",
+      "targeting": "first",
+      "upgradeCosts": [
+        245,
+        405
+      ],
+      "parameters": {
+        "targets": 5
+      }
+    },
+    {
+      "id": "prism",
+      "name": "Prism Tower",
+      "color": "#f472b6",
+      "accent": "#fce7f3",
+      "unlockMap": "frostpeak",
+      "cost": 350,
+      "range": 3.8,
+      "damage": 24,
+      "cooldown": 0.9,
+      "behavior": "beam",
+      "targeting": "first",
+      "upgradeCosts": [
+        265,
+        440
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "drone",
+      "name": "Drone Tower",
+      "color": "#2dd4bf",
+      "accent": "#ccfbf1",
+      "unlockMap": "frostpeak",
+      "cost": 300,
+      "range": 2.5,
+      "damage": 14,
+      "cooldown": 0.4,
+      "behavior": "autonomous",
+      "targeting": "first",
+      "upgradeCosts": [
+        225,
+        375
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "singularity",
+      "name": "Singularity Tower",
+      "color": "#a78bfa",
+      "accent": "#ede9fe",
+      "unlockMap": "void",
+      "cost": 400,
+      "range": 2.7,
+      "damage": 16,
+      "cooldown": 2.2,
+      "behavior": "gravity",
+      "targeting": "first",
+      "upgradeCosts": [
+        300,
+        500
+      ],
+      "parameters": {
+        "pullCells": 0.5
+      }
+    },
+    {
+      "id": "railgun",
+      "name": "Railgun Tower",
+      "color": "#e2e8f0",
+      "accent": "#ffffff",
+      "unlockMap": "void",
+      "cost": 500,
+      "range": 5,
+      "damage": 120,
+      "cooldown": 2.8,
+      "behavior": "pierce",
+      "targeting": "first",
+      "upgradeCosts": [
+        375,
+        625
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "inferno",
+      "name": "Inferno Tower",
+      "color": "#fb7185",
+      "accent": "#ffe4e6",
+      "unlockMap": "void",
+      "cost": 450,
+      "range": 3.2,
+      "damage": 100,
+      "cooldown": 3,
+      "behavior": "meteor",
+      "targeting": "first",
+      "upgradeCosts": [
+        340,
+        565
+      ],
+      "parameters": {
+        "splashRadius": 1.5
+      }
+    },
+    {
+      "id": "chrono",
+      "name": "Chrono Tower",
+      "color": "#fbbf24",
+      "accent": "#fef3c7",
+      "unlockMap": "void",
+      "cost": 375,
+      "range": 2.4,
+      "damage": 4,
+      "cooldown": 1.5,
+      "behavior": "time_bubble",
+      "targeting": "first",
+      "upgradeCosts": [
+        280,
+        470
+      ],
+      "parameters": {
+        "slowFactor": 0.65
+      }
+    }
+  ],
+  "enemies": [
+    {
+      "id": "grunt",
+      "name": "Grunt",
+      "color": "#f87171",
+      "accent": "#fecaca",
+      "introducedMap": "greenfield",
+      "health": 100,
+      "speed": 1,
+      "bounty": 12,
+      "leakDamage": 1,
+      "behaviors": [
+        "normal"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "runner",
+      "name": "Runner",
+      "color": "#facc15",
+      "accent": "#fef08a",
+      "introducedMap": "greenfield",
+      "health": 60,
+      "speed": 1.8,
+      "bounty": 8,
+      "leakDamage": 1,
+      "behaviors": [
+        "normal"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "tank",
+      "name": "Tank",
+      "color": "#dc2626",
+      "accent": "#fca5a5",
+      "introducedMap": "greenfield",
+      "health": 300,
+      "speed": 0.6,
+      "bounty": 35,
+      "leakDamage": 2,
+      "behaviors": [
+        "armored"
+      ],
+      "parameters": {
+        "armor": 3
+      }
+    },
+    {
+      "id": "boss",
+      "name": "Boss",
+      "color": "#a855f7",
+      "accent": "#e9d5ff",
+      "introducedMap": "greenfield",
+      "health": 1200,
+      "speed": 0.4,
+      "bounty": 150,
+      "leakDamage": 5,
+      "behaviors": [
+        "boss"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "scarab",
+      "name": "Scarab",
+      "color": "#fb923c",
+      "accent": "#ffedd5",
+      "introducedMap": "desert",
+      "health": 180,
+      "speed": 1.2,
+      "bounty": 22,
+      "leakDamage": 1,
+      "behaviors": [
+        "armored"
+      ],
+      "parameters": {
+        "armor": 4
+      }
+    },
+    {
+      "id": "sandworm",
+      "name": "Sandworm",
+      "color": "#d97706",
+      "accent": "#fde68a",
+      "introducedMap": "desert",
+      "health": 420,
+      "speed": 0.7,
+      "bounty": 50,
+      "leakDamage": 3,
+      "behaviors": [
+        "burrow"
+      ],
+      "parameters": {
+        "burrowInterval": 6,
+        "burrowDuration": 2
+      }
+    },
+    {
+      "id": "yeti",
+      "name": "Yeti",
+      "color": "#93c5fd",
+      "accent": "#eff6ff",
+      "introducedMap": "frostpeak",
+      "health": 650,
+      "speed": 0.5,
+      "bounty": 75,
+      "leakDamage": 3,
+      "behaviors": [
+        "slow_resistant"
+      ],
+      "parameters": {
+        "slowResistance": 0.6
+      }
+    },
+    {
+      "id": "wisp",
+      "name": "Wisp",
+      "color": "#22d3ee",
+      "accent": "#cffafe",
+      "introducedMap": "frostpeak",
+      "health": 90,
+      "speed": 2,
+      "bounty": 12,
+      "leakDamage": 1,
+      "behaviors": [
+        "evasive"
+      ],
+      "parameters": {
+        "evasion": 0.25
+      }
+    },
+    {
+      "id": "snowstalker",
+      "name": "Snowstalker",
+      "color": "#bae6fd",
+      "accent": "#f0f9ff",
+      "introducedMap": "frostpeak",
+      "health": 240,
+      "speed": 1.4,
+      "bounty": 30,
+      "leakDamage": 1,
+      "behaviors": [
+        "speed_aura"
+      ],
+      "parameters": {
+        "auraRadius": 2,
+        "speedBonus": 0.15
+      }
+    },
+    {
+      "id": "phantom",
+      "name": "Phantom",
+      "color": "#94a3b8",
+      "accent": "#e2e8f0",
+      "introducedMap": "void",
+      "health": 380,
+      "speed": 0.9,
+      "bounty": 50,
+      "leakDamage": 2,
+      "behaviors": [
+        "shielded"
+      ],
+      "parameters": {
+        "shield": 200
+      }
+    },
+    {
+      "id": "riftling",
+      "name": "Riftling",
+      "color": "#d946ef",
+      "accent": "#fae8ff",
+      "introducedMap": "void",
+      "health": 160,
+      "speed": 1.7,
+      "bounty": 22,
+      "leakDamage": 1,
+      "behaviors": [
+        "blinking"
+      ],
+      "parameters": {
+        "blinkInterval": 4,
+        "blinkCells": 1
+      }
+    },
+    {
+      "id": "devourer",
+      "name": "Devourer",
+      "color": "#7c3aed",
+      "accent": "#ddd6fe",
+      "introducedMap": "void",
+      "health": 2400,
+      "speed": 0.35,
+      "bounty": 300,
+      "leakDamage": 10,
+      "behaviors": [
+        "boss",
+        "spawner"
+      ],
+      "parameters": {
+        "spawnEnemy": "riftling",
+        "spawnInterval": 6,
+        "spawnCount": 2
+      }
+    }
+  ]
+}

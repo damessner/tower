@@ -121,6 +121,8 @@
       "required": [
         "id",
         "name",
+        "color",
+        "accent",
         "unlockMap",
         "cost",
         "range",
@@ -133,6 +135,8 @@
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "name": { "type": "string", "minLength": 1 },
+        "color": { "$ref": "#/$defs/color" },
+        "accent": { "$ref": "#/$defs/color" },
         "unlockMap": { "type": "string", "minLength": 1 },
         "cost": { "type": "integer", "minimum": 1 },
         "range": { "type": "number", "exclusiveMinimum": 0 },
@@ -173,6 +177,8 @@
       "required": [
         "id",
         "name",
+        "color",
+        "accent",
         "introducedMap",
         "health",
         "speed",
@@ -183,6 +189,8 @@
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "name": { "type": "string", "minLength": 1 },
+        "color": { "$ref": "#/$defs/color" },
+        "accent": { "$ref": "#/$defs/color" },
         "introducedMap": { "type": "string", "minLength": 1 },
         "health": { "type": "number", "exclusiveMinimum": 0 },
         "speed": { "type": "number", "exclusiveMinimum": 0 },
