@@ -1,6 +1,6 @@
 # Tower Defense Game Design Baseline
 
-Status: **Baseline v0.5 — all four maps balance checked**. The approved scope is four maps, sixteen towers, and twelve enemies. Numeric values below are implementation and balancing targets, not final shipped balance.
+Status: **Baseline v0.5 — all four maps balance checked**. **Visual baseline v0.6 — shared illustrated roster, maps, and combat effects**. The approved scope is four maps, sixteen towers, and twelve enemies. Numeric values below are implementation and balancing targets, not final shipped balance.
 
 ## 1. Product target
 
@@ -147,3 +147,12 @@ Greenfield must support the complete loop with Arrow, Cannon, Frost, and Tesla a
 ## 10. Review notes
 
 The scope and unlock structure are approved for implementation. Starting gold increased from 300 to 400 after the first headless Greenfield strategy could not fund adequate coverage by wave 4; 400 passes the same ten-wave strategy. Desert uses a lighter wave curve and per-map overrides of 50 lives and 700 gold after 20-life runs and 500/600-gold runs failed late; the canonical 50/700 strategy wins all ten waves. Frostpeak retains its original wave curve and uses 50 lives / 700 gold after 500 and 600 gold failed by wave 5; 700 passes all ten waves. Void Citadel retains its original wave curve and uses 50 lives / 1000 gold after 700 gold failed on wave 5; 1000 passes all ten waves. Other costs, bounties, leak damage, upgrade scaling, and wave bonuses remain baseline values for further balancing, not immutable final values.
+
+## 11. Visual presentation baseline
+
+- `android/content/sprites.json` is the canonical vector-scene catalog for all sixteen towers and twelve enemies. Android Compose and the React preview consume the same scenes rather than maintaining separate artwork.
+- Sprite scenes use layered fills, outlines, rim lights, and color roles derived from runtime definitions. Optional motion annotations drive spinning, pulsing, bobbing, and recoil without changing gameplay state.
+- Maps use gradient terrain, deterministic decoration, layered roads, animated direction markers, illuminated build plots, range gradients, and spawn/base portals.
+- Combat presentation is driven by timestamped visual events emitted by the deterministic engine. Projectiles, beams, chains, impacts, status effects, hits, deaths, spawns, blinks, and leaks expire on simulation time and remain synchronized with pause and game speed.
+- Visual events are presentation only: they do not alter damage, targeting, movement, economy, wave completion, saves, or progression. Determinism tests cover effect playback and expiration.
+- The interface baseline is a dark arcane-tech theme with custom map cards, modular status panels, detailed tower statistics, and reduced-motion support in the React preview.

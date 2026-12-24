@@ -48,6 +48,42 @@ jobs:
           set -o pipefail
           "$SDK_MANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Verify React preview and shared sprite catalog
+        working-directory: .
+        run: |
+          npm ci
+          npm run build
+          python3 - <<'PY'
+          import json
+          content = json.load(open('android/content/game-content.json'))
+          scenes = json.load(open('android/content/sprites.json'))
+          expected = {item['id'] for item in content['towers'] + content['enemies']}
+          assert set(scenes) == expected, (expected - set(scenes), set(scenes) - expected)
+          required = {
+              'path': ('d',),
+              'circle': ('cx', 'cy', 'r'),
+              'ellipse': ('cx', 'cy', 'rx', 'ry'),
+              'rect': ('x', 'y', 'width', 'height'),
+              'line': ('x1', 'y1', 'x2', 'y2', 'stroke'),
+          }
+          count = 0
+          for sprite_id, scene in scenes.items():
+              assert scene['shapes'], sprite_id
+              for shape in scene['shapes']:
+                  count += 1
+                  assert shape['type'] in required, (sprite_id, shape['type'])
+                  assert all(field in shape for field in required[shape['type']]), (sprite_id, shape)
+                  assert shape.get('fill') is not None or shape['type'] == 'line', (sprite_id, shape)
+                  assert len(shape.get('pivot', [0, 0])) == 2, (sprite_id, shape)
+          print(f'Validated {len(scenes)} sprite scenes and {count} vector shapes')
+          PY
+
       - name: Run JVM tests, Android lint, and APK build
         run: ./gradlew :core:test :app:lintDebug :app:assembleDebug --no-daemon
 

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
@@ -35,6 +36,8 @@ fun GameBoard(
             modifier = Modifier.matchParentSize(),
             rangeOverlay = rangeOverlay,
             onCellTap = onCellTap,
+            elapsedSeconds = snapshot.elapsedSeconds,
+            occupiedCells = remember(snapshot.towers) { snapshot.towers.map { it.cell }.toSet() },
         )
 
         snapshot.towers.forEach { tower ->
@@ -43,6 +46,10 @@ fun GameBoard(
             val selected = tower.id == selectedTowerId
             TowerSprite(
                 tower = definition,
+                elapsedSeconds = snapshot.elapsedSeconds,
+                isFiring = tower.cooldownRemaining > 0.0 &&
+                    definition.cooldown - tower.cooldownRemaining < 0.12,
+                level = tower.level,
                 modifier = Modifier
                     .offset(
                         x = cellWidth * (tower.cell.x + 0.5f) - spriteSize / 2f,
@@ -68,6 +75,7 @@ fun GameBoard(
                 enemy = enemy,
                 definition = definition,
                 isFrozen = enemy.freezeUntil > snapshot.elapsedSeconds,
+                elapsedSeconds = snapshot.elapsedSeconds,
                 modifier = Modifier
                     .offset(
                         x = cellWidth * (position.x.toFloat() + 0.5f) - spriteSize / 2f,
@@ -77,6 +85,12 @@ fun GameBoard(
                     .alpha(if (enemy.burrowUntil > snapshot.elapsedSeconds) 0.35f else 1f),
             )
         }
+
+        CombatEffects(
+            snapshot = snapshot,
+            engine = engine,
+            modifier = Modifier.matchParentSize(),
+        )
     }
 }
 

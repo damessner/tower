@@ -120,6 +120,7 @@ class GameEngine(
             waveSeconds = 0.0,
             spawnQueue = queue,
             spawnCursor = 0,
+            visualEffects = emptyList(),
         )
         return true
     }
@@ -180,10 +181,39 @@ class GameEngine(
 
     fun positionOf(enemy: EnemyState): GamePosition = pathGeometry.positionAt(enemy.distance)
 
-    private fun tick(deltaSeconds: Double) {
+    private fun emitVisualEffect(
+        type: VisualEffectType,
+        start: GamePosition,
+        end: GamePosition = start,
+        duration: Double = 0.25,
+        delay: Double = 0.0,
+        radius: Double = 0.0,
+        towerId: Long? = null,
+        enemyId: Long? = null,
+    ) {
+        val effect = VisualEffect(
+            id = state.nextVisualEffectId,
+            type = type,
+            start = start,
+            end = end,
+            startedAt = state.elapsedSeconds + delay,
+            duration = duration,
+            radius = radius,
+            towerId = towerId,
+            enemyId = enemyId,
+        )
         state = state.copy(
-            elapsedSeconds = state.elapsedSeconds + deltaSeconds,
+            visualEffects = state.visualEffects + effect,
+            nextVisualEffectId = state.nextVisualEffectId + 1,
+        )
+    }
+
+    private fun tick(deltaSeconds: Double) {
+        val elapsed = state.elapsedSeconds + deltaSeconds
+        state = state.copy(
+            elapsedSeconds = elapsed,
             waveSeconds = state.waveSeconds + deltaSeconds,
+            visualEffects = state.visualEffects.filter { elapsed < it.startedAt + it.duration },
         )
         spawnDueEnemies()
         updateBurrow()
@@ -226,7 +256,15 @@ class GameEngine(
         val enemies = state.enemies.toMutableList()
         while (cursor < state.spawnQueue.size && state.spawnQueue[cursor].time <= state.waveSeconds + EPSILON) {
             val spawn = state.spawnQueue[cursor]
-            enemies += createEnemy(enemyDefinition(spawn.enemyId), nextEnemyId)
+            val enemy = createEnemy(enemyDefinition(spawn.enemyId), nextEnemyId)
+            enemies += enemy
+            emitVisualEffect(
+                type = VisualEffectType.SPAWN,
+                start = pathGeometry.positionAt(enemy.distance),
+                duration = 0.45,
+                radius = 0.45,
+                enemyId = enemy.id,
+            )
             nextEnemyId += 1
             cursor += 1
         }
@@ -259,6 +297,7 @@ class GameEngine(
     }
 
     private fun updateBlink() {
+        val blinks = mutableListOf<Triple<Long, GamePosition, GamePosition>>()
         state = state.copy(
             enemies = state.enemies.map { enemy ->
                 val definition = enemyDefinition(enemy.definitionId)
@@ -269,13 +308,26 @@ class GameEngine(
                 ) {
                     enemy
                 } else {
+                    val start = pathGeometry.positionAt(enemy.distance)
+                    val distance = min(pathGeometry.totalLength, enemy.distance + blinkCells)
+                    blinks += Triple(enemy.id, start, pathGeometry.positionAt(distance))
                     enemy.copy(
-                        distance = min(pathGeometry.totalLength, enemy.distance + blinkCells),
+                        distance = distance,
                         nextBlinkAt = state.elapsedSeconds + interval,
                     )
                 }
             },
         )
+        blinks.forEach { (enemyId, start, end) ->
+            emitVisualEffect(
+                type = VisualEffectType.BLINK,
+                start = start,
+                end = end,
+                duration = 0.35,
+                radius = 0.4,
+                enemyId = enemyId,
+            )
+        }
     }
 
     private fun speedAuraBonus(enemy: EnemyState): Double {
@@ -294,6 +346,7 @@ class GameEngine(
 
     private fun moveEnemies(deltaSeconds: Double) {
         var lives = state.lives
+        val leaks = mutableListOf<Pair<Long, GamePosition>>()
         val moved = state.enemies.mapNotNull { enemy ->
             val definition = enemyDefinition(enemy.definitionId)
             val slowActive = state.elapsedSeconds < enemy.slowUntil
@@ -307,6 +360,7 @@ class GameEngine(
             }
             if (distance >= pathGeometry.totalLength) {
                 lives -= enemy.leakDamage
+                leaks += enemy.id to pathGeometry.positionAt(pathGeometry.totalLength)
                 null
             } else {
                 enemy.copy(
@@ -318,6 +372,15 @@ class GameEngine(
             }
         }
         state = state.copy(enemies = moved, lives = lives)
+        leaks.forEach { (enemyId, position) ->
+            emitVisualEffect(
+                type = VisualEffectType.LEAK,
+                start = position,
+                duration = 0.5,
+                radius = 0.5,
+                enemyId = enemyId,
+            )
+        }
         if (lives <= 0) {
             state = state.copy(lives = 0, status = MatchStatus.LOST, waveActive = false)
         }
@@ -326,7 +389,36 @@ class GameEngine(
     private fun fireTowers(deltaSeconds: Double) {
         val enemies = state.enemies.toMutableList()
         val towers = state.towers.toMutableList()
+        val visualEffects = state.visualEffects.toMutableList()
+        var nextVisualEffectId = state.nextVisualEffectId
         var gold = state.gold
+
+        fun emitEffect(
+            type: VisualEffectType,
+            start: GamePosition,
+            end: GamePosition = start,
+            duration: Double = 0.25,
+            delay: Double = 0.0,
+            radius: Double = 0.0,
+            towerId: Long? = null,
+            enemyId: Long? = null,
+        ) {
+            visualEffects += VisualEffect(
+                id = nextVisualEffectId,
+                type = type,
+                start = start,
+                end = end,
+                startedAt = state.elapsedSeconds + delay,
+                duration = duration,
+                radius = radius,
+                towerId = towerId,
+                enemyId = enemyId,
+            )
+            nextVisualEffectId += 1
+        }
+
+        fun towerPosition(tower: TowerState): GamePosition =
+            GamePosition(tower.cell.x.toDouble(), tower.cell.y.toDouble())
 
         for (index in towers.indices) {
             val tower = towers[index]
@@ -343,11 +435,30 @@ class GameEngine(
             return Random(seed).nextDouble() < enemy.evasion
         }
 
-        fun dealDamage(enemyId: Long, rawDamage: Double, towerId: Long, allowEvasion: Boolean = true) {
+        fun dealDamage(
+            enemyId: Long,
+            rawDamage: Double,
+            towerId: Long,
+            allowEvasion: Boolean = true,
+            visual: Boolean = true,
+        ) {
             val enemyIndex = enemies.indexOfFirst { it.id == enemyId }
             if (enemyIndex < 0) return
             val enemy = enemies[enemyIndex]
-            if (allowEvasion && isEvaded(enemy, towerId)) return
+            val position = pathGeometry.positionAt(enemy.distance)
+            if (allowEvasion && isEvaded(enemy, towerId)) {
+                if (visual) {
+                    emitEffect(
+                        type = VisualEffectType.EVADE,
+                        start = position,
+                        duration = 0.3,
+                        radius = 0.25,
+                        towerId = towerId,
+                        enemyId = enemyId,
+                    )
+                }
+                return
+            }
             val shieldDamage = min(rawDamage, enemy.shield)
             val remainingDamage = rawDamage - shieldDamage
             val healthDamage = if (remainingDamage <= 0.0) {
@@ -365,11 +476,35 @@ class GameEngine(
                 enemies.removeAt(enemyIndex)
                 gold += enemy.bounty
                 towers[towerIndex] = towers[towerIndex].copy(kills = towers[towerIndex].kills + 1)
+                if (visual) {
+                    emitEffect(
+                        type = VisualEffectType.DEATH,
+                        start = position,
+                        duration = 0.45,
+                        radius = 0.45,
+                        towerId = towerId,
+                        enemyId = enemyId,
+                    )
+                }
             } else {
                 enemies[enemyIndex] = enemy.copy(
                     health = remainingHealth,
                     shield = enemy.shield - shieldDamage,
                 )
+                if (visual) {
+                    emitEffect(
+                        type = if (shieldDamage > 0.0 && healthDamage == 0.0) {
+                            VisualEffectType.SHIELD_HIT
+                        } else {
+                            VisualEffectType.HIT
+                        },
+                        start = position,
+                        duration = if (shieldDamage > 0.0) 0.25 else 0.18,
+                        radius = if (shieldDamage > 0.0) 0.3 else 0.2,
+                        towerId = towerId,
+                        enemyId = enemyId,
+                    )
+                }
             }
         }
 
@@ -386,7 +521,13 @@ class GameEngine(
                     if (due == 0) return@mapNotNull effect.copy(tickAccumulator = accumulator)
                     val ticksToApply = min(due, effect.ticksRemaining)
                     repeat(ticksToApply) {
-                        dealDamage(enemyId, effect.damagePerTick, effect.sourceTowerId, allowEvasion = false)
+                        dealDamage(
+                            enemyId,
+                            effect.damagePerTick,
+                            effect.sourceTowerId,
+                            allowEvasion = false,
+                            visual = false,
+                        )
                     }
                     val remaining = effect.ticksRemaining - ticksToApply
                     val remainder = accumulator - ticksToApply * DAMAGE_TICK_SECONDS
@@ -429,6 +570,14 @@ class GameEngine(
             enemies[index] = enemy.copy(
                 damageOverTime = enemy.damageOverTime.filterNot { it.type == type } +
                     effect.copy(tickAccumulator = existingAccumulator),
+            )
+            emitEffect(
+                type = if (type == DamageOverTimeType.BURN) VisualEffectType.BURN else VisualEffectType.POISON,
+                start = pathGeometry.positionAt(enemy.distance),
+                duration = 0.45,
+                radius = 0.35,
+                towerId = towerId,
+                enemyId = enemyId,
             )
         }
 
@@ -511,6 +660,18 @@ class GameEngine(
                     null
                 }
             }.sortedBy { it.second }.map { it.first }
+            emitEffect(
+                type = VisualEffectType.BEAM,
+                start = start,
+                end = GamePosition(
+                    start.x + directionX * stats.range,
+                    start.y + directionY * stats.range,
+                ),
+                duration = 0.22,
+                radius = width,
+                towerId = tower.id,
+                enemyId = target.id,
+            )
             targets.forEach { dealDamage(it, stats.damage, tower.id) }
         }
 
@@ -522,17 +683,52 @@ class GameEngine(
             val target = findTarget(tower, stats.range) ?: continue
 
             when (definition.behavior) {
-                TowerBehavior.SINGLE_TARGET, TowerBehavior.AUTONOMOUS ->
+                TowerBehavior.SINGLE_TARGET, TowerBehavior.AUTONOMOUS -> {
+                    emitEffect(
+                        type = VisualEffectType.PROJECTILE,
+                        start = towerPosition(tower),
+                        end = pathGeometry.positionAt(target.distance),
+                        duration = 0.18,
+                        towerId = tower.id,
+                        enemyId = target.id,
+                    )
                     dealDamage(target.id, stats.damage, tower.id)
+                }
                 TowerBehavior.SPLASH, TowerBehavior.METEOR -> {
                     val center = pathGeometry.positionAt(target.distance)
                     val radius = definition.parameters.doubleParameter("splashRadius", 0.8) * stats.effectScale
+                    val meteor = definition.behavior == TowerBehavior.METEOR
+                    emitEffect(
+                        type = if (meteor) VisualEffectType.METEOR else VisualEffectType.PROJECTILE,
+                        start = towerPosition(tower),
+                        end = center,
+                        duration = if (meteor) 0.32 else 0.2,
+                        towerId = tower.id,
+                        enemyId = target.id,
+                    )
+                    emitEffect(
+                        type = VisualEffectType.SPLASH,
+                        start = center,
+                        duration = 0.38,
+                        delay = if (meteor) 0.24 else 0.12,
+                        radius = radius,
+                        towerId = tower.id,
+                        enemyId = target.id,
+                    )
                     val targets = enemies.filter {
                         isTargetable(it) && pathGeometry.positionAt(it.distance).distanceTo(center) <= radius
                     }.map { it.id }
                     targets.forEach { dealDamage(it, stats.damage, tower.id) }
                 }
                 TowerBehavior.GRAVITY -> {
+                    emitEffect(
+                        type = VisualEffectType.GRAVITY,
+                        start = towerPosition(tower),
+                        duration = 0.55,
+                        radius = stats.range,
+                        towerId = tower.id,
+                        enemyId = target.id,
+                    )
                     dealDamage(target.id, stats.damage, tower.id)
                     val pullCells = definition.parameters.doubleParameter("pullCells", 0.5).coerceIn(0.0, 0.5)
                     for (enemyIndex in enemies.indices) {
@@ -545,10 +741,36 @@ class GameEngine(
                     }
                 }
                 TowerBehavior.SLOW -> {
+                    val position = pathGeometry.positionAt(target.distance)
+                    emitEffect(
+                        type = VisualEffectType.PROJECTILE,
+                        start = towerPosition(tower),
+                        end = position,
+                        duration = 0.18,
+                        towerId = tower.id,
+                        enemyId = target.id,
+                    )
+                    emitEffect(
+                        type = VisualEffectType.SLOW,
+                        start = position,
+                        duration = 0.45,
+                        delay = 0.08,
+                        radius = 0.55,
+                        towerId = tower.id,
+                        enemyId = target.id,
+                    )
                     dealDamage(target.id, stats.damage, tower.id)
                     applySlow(target.id, definition, stats)
                 }
                 TowerBehavior.TIME_BUBBLE -> {
+                    emitEffect(
+                        type = VisualEffectType.TIME_BUBBLE,
+                        start = towerPosition(tower),
+                        duration = 0.65,
+                        radius = stats.range,
+                        towerId = tower.id,
+                        enemyId = target.id,
+                    )
                     dealDamage(target.id, stats.damage, tower.id)
                     val targets = enemies.filter {
                         isTargetable(it) && distanceToTower(tower, it) <= stats.range
@@ -557,24 +779,47 @@ class GameEngine(
                 }
                 TowerBehavior.FREEZE -> {
                     val center = pathGeometry.positionAt(target.distance)
+                    emitEffect(
+                        type = VisualEffectType.FREEZE,
+                        start = center,
+                        duration = 0.55,
+                        radius = definition.parameters.doubleParameter("radius", 1.0) * stats.effectScale,
+                        towerId = tower.id,
+                        enemyId = target.id,
+                    )
                     dealDamage(target.id, stats.damage, tower.id)
                     applyFreeze(center, definition, stats)
                 }
                 TowerBehavior.BEAM, TowerBehavior.PIERCE ->
                     dealBeamDamage(tower, target, definition, stats)
-                TowerBehavior.BURN -> {
+                TowerBehavior.BURN, TowerBehavior.POISON -> {
+                    emitEffect(
+                        type = VisualEffectType.PROJECTILE,
+                        start = towerPosition(tower),
+                        end = pathGeometry.positionAt(target.distance),
+                        duration = 0.18,
+                        towerId = tower.id,
+                        enemyId = target.id,
+                    )
                     dealDamage(target.id, stats.damage, tower.id)
-                    applyDamageOverTime(target.id, DamageOverTimeType.BURN, definition, stats, tower.id)
-                }
-                TowerBehavior.POISON -> {
-                    dealDamage(target.id, stats.damage, tower.id)
-                    applyDamageOverTime(target.id, DamageOverTimeType.POISON, definition, stats, tower.id)
+                    applyDamageOverTime(
+                        target.id,
+                        if (definition.behavior == TowerBehavior.BURN) {
+                            DamageOverTimeType.BURN
+                        } else {
+                            DamageOverTimeType.POISON
+                        },
+                        definition,
+                        stats,
+                        tower.id,
+                    )
                 }
                 TowerBehavior.CHAIN -> {
                     val maxTargets = definition.parameters.intParameter("targets", 3) + tower.level - 1
                     val chainRadius = definition.parameters.doubleParameter("chainRadius", 2.0) * stats.effectScale
                     val hit = mutableSetOf<Long>()
                     var current = target
+                    var previousPosition = towerPosition(tower)
                     for (jump in 0 until maxTargets) {
                         if (jump > 0) {
                             val position = pathGeometry.positionAt(current.distance)
@@ -585,7 +830,17 @@ class GameEngine(
                                 ?.first ?: break
                         }
                         hit += current.id
+                        val currentPosition = pathGeometry.positionAt(current.distance)
+                        emitEffect(
+                            type = VisualEffectType.CHAIN,
+                            start = previousPosition,
+                            end = currentPosition,
+                            duration = 0.2,
+                            towerId = tower.id,
+                            enemyId = current.id,
+                        )
                         dealDamage(current.id, stats.damage, tower.id)
+                        previousPosition = currentPosition
                     }
                 }
                 else -> throw UnsupportedOperationException(
@@ -595,7 +850,13 @@ class GameEngine(
             towers[index] = towers[index].copy(cooldownRemaining = definition.cooldown)
         }
 
-        state = state.copy(enemies = enemies, towers = towers, gold = gold)
+        state = state.copy(
+            enemies = enemies,
+            towers = towers,
+            gold = gold,
+            visualEffects = visualEffects,
+            nextVisualEffectId = nextVisualEffectId,
+        )
     }
 
     private fun spawnFromDevourers() {
@@ -617,6 +878,7 @@ class GameEngine(
             }
         }.toMutableList()
         var nextEnemyId = state.nextEnemyId
+        val spawned = mutableListOf<EnemyState>()
 
         dueSources.forEach { source ->
             val definition = enemyDefinition(source.definitionId)
@@ -625,11 +887,22 @@ class GameEngine(
             val childDefinition = enemyDefinition(childId)
             val count = definition.parameters.intParameter("spawnCount", 1).coerceAtLeast(0)
             repeat(count) {
-                enemies += createEnemy(childDefinition, nextEnemyId, source.distance)
+                val child = createEnemy(childDefinition, nextEnemyId, source.distance)
+                enemies += child
+                spawned += child
                 nextEnemyId += 1
             }
         }
         state = state.copy(enemies = enemies, nextEnemyId = nextEnemyId)
+        spawned.forEach { child ->
+            emitVisualEffect(
+                type = VisualEffectType.SPAWN,
+                start = pathGeometry.positionAt(child.distance),
+                duration = 0.5,
+                radius = 0.5,
+                enemyId = child.id,
+            )
+        }
     }
 
     private fun completeWaveIfReady() {

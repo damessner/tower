@@ -58,6 +58,39 @@ data class SpawnEntry(
     val order: Int,
 )
 
+enum class VisualEffectType {
+    PROJECTILE,
+    METEOR,
+    SPLASH,
+    CHAIN,
+    BEAM,
+    FREEZE,
+    GRAVITY,
+    TIME_BUBBLE,
+    SLOW,
+    BURN,
+    POISON,
+    HIT,
+    SHIELD_HIT,
+    DEATH,
+    EVADE,
+    BLINK,
+    SPAWN,
+    LEAK,
+}
+
+data class VisualEffect(
+    val id: Long,
+    val type: VisualEffectType,
+    val start: GamePosition,
+    val end: GamePosition,
+    val startedAt: Double,
+    val duration: Double,
+    val radius: Double = 0.0,
+    val towerId: Long? = null,
+    val enemyId: Long? = null,
+)
+
 data class GameState(
     val mapId: String,
     val status: MatchStatus,
@@ -74,4 +107,6 @@ data class GameState(
     val spawnCursor: Int,
     val nextEnemyId: Long,
     val nextTowerId: Long,
+    val visualEffects: List<VisualEffect> = emptyList(),
+    val nextVisualEffectId: Long = 1L,
 )

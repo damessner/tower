@@ -74,7 +74,7 @@ function App() {
   return (
     <main className="app">
       <header className="hero">
-        <h1>Tower Defense — Visual Design</h1>
+        <h1>Tower Defense — Illustrated Edition</h1>
         <p>
           Sixteen towers, twelve enemies, and four maps for the Android / Kotlin build. Unlocking
           each new map expands the available tower roster.
@@ -289,7 +289,7 @@ function App() {
         </div>
       </section>
 
-      <footer>Visual targets only — progression rules and balancing happen in the Kotlin game code.</footer>
+      <footer>Shared vector artwork and visual effects powering the Android / Kotlin game.</footer>
     </main>
   );
 }

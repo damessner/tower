@@ -1,13 +1,21 @@
 # Tower Android game
 
-Step 6 adds Void Citadel and its behavior set. All four maps and the full roster of sixteen towers and twelve enemies are playable.
+Step 7 is a full visual overhaul. All four maps and the full roster of sixteen towers and twelve enemies are playable with shared illustrated sprites, textured maps, polished controls, and deterministic combat effects.
 
 ## Modules
 
 - `core`: JVM-only Kotlin models, strict content validation, save-data coding, progression rules, deterministic match simulation, status effects, and fixed-timestep clock.
 - `app`: Android launcher, Compose Canvas rendering, interactive game controls, asset loading, ViewModel state, and DataStore persistence.
 
-The canonical runtime content is `content/game-content.json`. The app packages that file as an asset, and core tests load it from the JVM test classpath, so there is only one content source and one copy in the APK.
+The canonical runtime content is `content/game-content.json`. The app packages that file as an asset, and core tests load it from the JVM test classpath, so there is one content source and one copy of `game-content.json` in the APK. `content/sprites.json` is the shared visual source for all 28 tower and enemy scenes; the same vector data drives the Android Compose renderer and the React preview.
+
+## Visual system
+
+- `content/sprites.json` contains 28 layered vector scenes shared by Android and React, with color roles and optional spin, pulse, bob, and recoil motion.
+- Compose renders animated rotors, crystals, flames, portals, health/shield bars, and status overlays from those scenes.
+- Maps use gradient terrain, deterministic ground details, layered roads, moving lane markers, illuminated build plots, and animated portals.
+- The engine emits timestamped visual events for projectiles, beams, chains, impacts, status effects, hits, deaths, spawns, blinks, and leaks. Compose animates them from simulation time, so pause and speed controls remain deterministic.
+- The interface uses a custom dark theme, illustrated map cards, modular status panels, and detailed tower statistics.
 
 ## Requirements
 
