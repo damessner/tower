@@ -65,6 +65,8 @@
         "order": { "type": "integer", "minimum": 1 },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
+        "startingGold": { "type": "integer", "minimum": 1 },
+        "startingLives": { "type": "integer", "minimum": 1 },
         "unlockAfter": { "type": ["string", "null"] },
         "path": {
           "type": "array",

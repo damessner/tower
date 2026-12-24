@@ -290,6 +290,8 @@
       "order": 2,
       "name": "Desert Ruins",
       "description": "Long lanes reward artillery and precision.",
+      "startingGold": 700,
+      "startingLives": 50,
       "unlockAfter": "greenfield",
       "path": [
         [
@@ -382,7 +384,7 @@
           "groups": [
             {
               "enemy": "scarab",
-              "count": 8,
+              "count": 6,
               "interval": 0.9,
               "delay": 0
             }
@@ -393,13 +395,13 @@
           "groups": [
             {
               "enemy": "scarab",
-              "count": 10,
+              "count": 8,
               "interval": 0.8,
               "delay": 0
             },
             {
               "enemy": "runner",
-              "count": 6,
+              "count": 4,
               "interval": 0.6,
               "delay": 3
             }
@@ -410,13 +412,13 @@
           "groups": [
             {
               "enemy": "sandworm",
-              "count": 2,
+              "count": 1,
               "interval": 4,
               "delay": 0
             },
             {
               "enemy": "scarab",
-              "count": 8,
+              "count": 6,
               "interval": 0.8,
               "delay": 2
             }
@@ -427,13 +429,13 @@
           "groups": [
             {
               "enemy": "tank",
-              "count": 4,
+              "count": 2,
               "interval": 2.5,
               "delay": 0
             },
             {
               "enemy": "scarab",
-              "count": 10,
+              "count": 8,
               "interval": 0.7,
               "delay": 1
             }
@@ -444,13 +446,13 @@
           "groups": [
             {
               "enemy": "sandworm",
-              "count": 3,
+              "count": 2,
               "interval": 3.5,
               "delay": 0
             },
             {
               "enemy": "runner",
-              "count": 10,
+              "count": 8,
               "interval": 0.5,
               "delay": 2
             }
@@ -461,19 +463,19 @@
           "groups": [
             {
               "enemy": "scarab",
-              "count": 12,
+              "count": 10,
               "interval": 0.6,
               "delay": 0
             },
             {
               "enemy": "sandworm",
-              "count": 3,
+              "count": 2,
               "interval": 3,
               "delay": 3
             },
             {
               "enemy": "tank",
-              "count": 4,
+              "count": 3,
               "interval": 2.5,
               "delay": 6
             }
@@ -490,7 +492,7 @@
             },
             {
               "enemy": "scarab",
-              "count": 10,
+              "count": 8,
               "interval": 0.7,
               "delay": 2
             }
@@ -501,19 +503,19 @@
           "groups": [
             {
               "enemy": "sandworm",
-              "count": 4,
+              "count": 3,
               "interval": 3,
               "delay": 0
             },
             {
               "enemy": "tank",
-              "count": 6,
+              "count": 4,
               "interval": 2,
               "delay": 2
             },
             {
               "enemy": "runner",
-              "count": 8,
+              "count": 6,
               "interval": 0.5,
               "delay": 5
             }
@@ -524,19 +526,19 @@
           "groups": [
             {
               "enemy": "boss",
-              "count": 2,
+              "count": 1,
               "interval": 7,
               "delay": 0
             },
             {
               "enemy": "sandworm",
-              "count": 4,
+              "count": 3,
               "interval": 3,
               "delay": 2
             },
             {
               "enemy": "scarab",
-              "count": 12,
+              "count": 10,
               "interval": 0.6,
               "delay": 5
             }
@@ -547,19 +549,19 @@
           "groups": [
             {
               "enemy": "sandworm",
-              "count": 6,
+              "count": 4,
               "interval": 2.5,
               "delay": 0
             },
             {
               "enemy": "boss",
-              "count": 2,
+              "count": 1,
               "interval": 8,
               "delay": 5
             },
             {
               "enemy": "tank",
-              "count": 6,
+              "count": 4,
               "interval": 2,
               "delay": 8
             }

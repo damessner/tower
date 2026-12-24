@@ -7,6 +7,16 @@ enum class MatchStatus { READY, RUNNING, PAUSED, WON, LOST }
 
 data class GamePosition(val x: Double, val y: Double)
 
+enum class DamageOverTimeType { BURN, POISON }
+
+data class DamageOverTimeState(
+    val type: DamageOverTimeType,
+    val ticksRemaining: Int,
+    val tickAccumulator: Double,
+    val damagePerTick: Double,
+    val sourceTowerId: Long,
+)
+
 data class EnemyState(
     val id: Long,
     val definitionId: String,
@@ -18,6 +28,9 @@ data class EnemyState(
     val leakDamage: Int,
     val slowFactor: Double = 1.0,
     val slowUntil: Double = 0.0,
+    val damageOverTime: List<DamageOverTimeState> = emptyList(),
+    val burrowUntil: Double = 0.0,
+    val nextBurrowAt: Double = 0.0,
 )
 
 data class TowerState(

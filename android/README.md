@@ -1,10 +1,10 @@
 # Tower Android game
 
-Step 3 adds a playable Greenfield vertical slice on top of the Kotlin Android foundation. Other unlocked maps remain interactive previews until the full-content step.
+Step 4 adds a reusable damage-over-time and burrow framework plus a playable Desert Ruins vertical slice. Greenfield remains playable; Frostpeak and Void Citadel remain previews until their behaviors are implemented.
 
 ## Modules
 
-- `core`: JVM-only Kotlin models, strict content validation, save-data coding, progression rules, deterministic match simulation, and fixed-timestep clock.
+- `core`: JVM-only Kotlin models, strict content validation, save-data coding, progression rules, deterministic match simulation, status effects, and fixed-timestep clock.
 - `app`: Android launcher, Compose Canvas rendering, interactive game controls, asset loading, ViewModel state, and DataStore persistence.
 
 The canonical runtime content is `content/game-content.json`. The app packages that file as an asset, and core tests load it from the JVM test classpath, so there is only one content source and one copy in the APK.
@@ -23,15 +23,22 @@ The canonical runtime content is `content/game-content.json`. The app packages t
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Greenfield vertical slice
+## Playable content
 
-- Place, select, upgrade, retarget, and sell Arrow, Cannon, Frost, and Tesla towers.
-- Follow paths with Grunt, Runner, Tank, and Boss enemies, including health bars and armor.
-- Single-target damage, cannon splash, frost slow, and Tesla chain attacks.
-- Ten manually started waves with spawn groups, kill bounties, and wave-clear bonuses.
-- Pause/resume and persistent 1×/2×/3× speed controls with deterministic headless simulation.
-- Victory, defeat, and match restart.
-- Winning Greenfield saves completion and unlocks Desert Ruins through the existing progression repository.
-- Live range overlays, placement feedback, tower statistics, kills, and damage dealt.
+### Greenfield
 
-The simulation exposes both frame-driven advancement for the app and `advanceSimulation` for deterministic tests and balancing. A baseline-budget build strategy wins all ten Greenfield waves with 400 starting gold; the earlier 300-gold baseline was increased after the same strategy failed by wave 4. Other tower behaviors, enemy specials, and full-map gameplay remain for the full-content step.
+- Arrow, Cannon, Frost, and Tesla against Grunt, Runner, Tank, and Boss.
+- Single-target damage, splash, slow, chains, armor, ten waves, and 20 lives / 400 starting gold.
+
+### Desert Ruins
+
+- Adds Mortar, Flame, Sniper, and Venom alongside the Greenfield towers.
+- Adds Scarab armor and Sandworm burrowing; burrowed enemies move but cannot be targeted.
+- Flame burn and Venom poison use deterministic half-second ticks and refresh instead of stacking while preserving tick progress.
+- Sniper defaults to strongest-target selection; Mortar uses configured splash behavior.
+- Ten lighter waves with 50 lives / 700 starting gold through per-map overrides.
+- Scarab and Sandworm sprites, burrow transparency, and burn/poison indicators.
+
+Both maps support placement during combat, upgrades, five targeting modes, selling, pause/resume, persistent speed, victory, defeat, restart, and progression saves. The app filters palettes to supported behaviors so later-map content cannot crash a match.
+
+The simulation exposes frame-driven advancement and deterministic `advanceSimulation`. Baseline-budget strategies win all ten waves on both playable maps. Other tower behaviors, enemy specials, and full-map gameplay remain for later content steps.

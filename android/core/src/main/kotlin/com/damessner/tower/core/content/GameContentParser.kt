@@ -32,6 +32,8 @@ class GameContentParser(private val json: Json = Json) {
             val expectedUnlock = if (index == 0) null else content.maps[index - 1].id
             checkThat(map.unlockAfter == expectedUnlock) { "Map ${map.id} has an invalid unlock chain" }
             checkThat(map.waves.size == 10) { "Map ${map.id} must contain ten waves" }
+            checkThat(map.startingGold == null || map.startingGold > 0) { "Map ${map.id} has invalid starting gold" }
+            checkThat(map.startingLives == null || map.startingLives > 0) { "Map ${map.id} has invalid starting lives" }
             checkColor(map.theme.field, "map ${map.id} field")
             checkColor(map.theme.path, "map ${map.id} path")
             checkColor(map.theme.accent, "map ${map.id} accent")

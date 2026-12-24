@@ -102,7 +102,7 @@ private fun FoundationContent(
         Column {
             Text("Tower Defense", style = MaterialTheme.typography.headlineMedium)
             Text(
-                text = "Step 3 · Greenfield vertical slice",
+                text = "Step 4 · Behavior framework + Desert Ruins",
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -134,8 +134,8 @@ private fun FoundationContent(
             )
         }
 
-        if (selectedMap.id == "greenfield") {
-            GreenfieldGame(
+        if (selectedMap.id in PlayableMaps.mapIds) {
+            GameSession(
                 content = content,
                 save = save,
                 map = selectedMap,
@@ -158,7 +158,7 @@ private fun MapPreview(content: GameContent, save: SaveData, map: GameMap) {
     }
 
     Text(
-        text = "Gameplay for this map arrives in the full-content step.",
+        text = "Gameplay for this map arrives in a later content step.",
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = 13.sp,
     )

@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asComposePath
@@ -17,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.PathParser
+import com.damessner.tower.core.engine.DamageOverTimeType
 import com.damessner.tower.core.engine.EnemyState
 import com.damessner.tower.core.model.EnemyBehavior
 import com.damessner.tower.core.model.EnemyDefinition
@@ -31,6 +33,8 @@ fun EnemySprite(
     val accent = remember(definition) { parseColor(definition.accent) }
     val runnerPath = remember { enemySvgPath("M58 32 L12 16 L24 32 L12 48 Z") }
     val plowPath = remember { enemySvgPath("M50 21 L62 32 L50 43 Z") }
+    val sandwormPath = remember { enemySvgPath("M8 43 C18 17 31 50 55 24") }
+    val sandwormJaw = remember { enemySvgPath("M58 29 L63 32 L58 34 Z") }
 
     Canvas(modifier) {
         val barHeight = 4.dp.toPx()
@@ -83,6 +87,38 @@ fun EnemySprite(
                     drawPath(plowPath, accent)
                     drawCircle(accent.copy(alpha = 0.85f), 7f, Offset(36f, 32f))
                 }
+                "scarab" -> {
+                    drawLine(accent, Offset(20f, 23f), Offset(10f, 15f), 3f, StrokeCap.Round)
+                    drawLine(accent, Offset(18f, 32f), Offset(7f, 32f), 3f, StrokeCap.Round)
+                    drawLine(accent, Offset(20f, 41f), Offset(10f, 49f), 3f, StrokeCap.Round)
+                    drawLine(accent, Offset(38f, 22f), Offset(42f, 12f), 3f, StrokeCap.Round)
+                    drawLine(accent, Offset(40f, 42f), Offset(44f, 52f), 3f, StrokeCap.Round)
+                    drawOval(color, Offset(13f, 20f), Size(32f, 24f))
+                    drawOval(accent, Offset(13f, 20f), Size(32f, 24f), style = Stroke(1.5f))
+                    drawLine(accent, Offset(29f, 21f), Offset(29f, 43f), 1.5f)
+                    drawLine(accent, Offset(18f, 27f), Offset(29f, 32f), 1.5f)
+                    drawLine(accent, Offset(29f, 32f), Offset(40f, 27f), 1.5f)
+                    drawCircle(color, 7f, Offset(47f, 32f))
+                    drawCircle(accent, 7f, Offset(47f, 32f), style = Stroke(1.5f))
+                    drawCircle(Color(0xFF0B1120), 2f, Offset(50f, 29f))
+                    drawCircle(Color(0xFF0B1120), 2f, Offset(50f, 35f))
+                }
+                "sandworm" -> {
+                    drawPath(sandwormPath, color, style = Stroke(13f, cap = StrokeCap.Round))
+                    drawPath(
+                        sandwormPath,
+                        accent,
+                        style = Stroke(
+                            width = 2f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 7f)),
+                            cap = StrokeCap.Round,
+                        ),
+                    )
+                    drawCircle(color, 8f, Offset(53f, 25f))
+                    drawCircle(accent, 8f, Offset(53f, 25f), style = Stroke(1.5f))
+                    drawCircle(Color(0xFF0B1120), 2.2f, Offset(57f, 22f))
+                    drawPath(sandwormJaw, accent)
+                }
                 "boss" -> {
                     for (index in 0 until 8) {
                         rotate(degrees = index * 45f, pivot = Offset(32f, 32f)) {
@@ -103,6 +139,13 @@ fun EnemySprite(
             }
             if (enemy.slowFactor < 1.0) {
                 drawCircle(Color(0xFF67E8F9), 25f, Offset(32f, 32f), style = Stroke(2f))
+            }
+            enemy.damageOverTime.forEachIndexed { index, effect ->
+                drawCircle(
+                    if (effect.type == DamageOverTimeType.BURN) Color(0xFFFB923C) else Color(0xFF84CC16),
+                    3f,
+                    Offset(20f + index * 8f, 8f),
+                )
             }
         }
     }

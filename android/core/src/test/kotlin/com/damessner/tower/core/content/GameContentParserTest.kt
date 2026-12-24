@@ -26,6 +26,8 @@ class GameContentParserTest {
         assertEquals(10, content.maps[0].waves.size)
         assertEquals(Cell(-1, 1), content.maps[0].path.first())
         assertEquals(400, content.settings.startingGold)
+        assertEquals(700, content.maps[1].startingGold)
+        assertEquals(50, content.maps[1].startingLives)
     }
 
     @Test

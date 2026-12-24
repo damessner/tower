@@ -62,6 +62,8 @@ data class GameMap(
     val plots: List<Cell>,
     val theme: MapTheme = MapTheme(),
     val waves: List<WaveDefinition>,
+    val startingGold: Int? = null,
+    val startingLives: Int? = null,
 )
 
 @Serializable

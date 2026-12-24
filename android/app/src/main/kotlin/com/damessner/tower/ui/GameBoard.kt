@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import com.damessner.tower.core.engine.GameEngine
 import com.damessner.tower.core.engine.GameState
@@ -71,7 +72,8 @@ fun GameBoard(
                         x = cellWidth * (position.x.toFloat() + 0.5f) - spriteSize / 2f,
                         y = cellHeight * (position.y.toFloat() + 0.5f) - spriteSize / 2f,
                     )
-                    .size(spriteSize),
+                    .size(spriteSize)
+                    .alpha(if (enemy.burrowUntil > snapshot.elapsedSeconds) 0.35f else 1f),
             )
         }
     }

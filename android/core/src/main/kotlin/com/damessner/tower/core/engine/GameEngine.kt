@@ -6,6 +6,7 @@ import com.damessner.tower.core.model.GameContent
 import com.damessner.tower.core.model.TargetingMode
 import com.damessner.tower.core.model.TowerBehavior
 import com.damessner.tower.core.model.TowerDefinition
+import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -22,8 +23,8 @@ class GameEngine(
     var state = GameState(
         mapId = mapId,
         status = MatchStatus.READY,
-        lives = content.settings.startingLives,
-        gold = content.settings.startingGold,
+        lives = map.startingLives ?: content.settings.startingLives,
+        gold = map.startingGold ?: content.settings.startingGold,
         currentWave = 0,
         waveActive = false,
         speed = initialSpeed,
@@ -182,6 +183,7 @@ class GameEngine(
             waveSeconds = state.waveSeconds + deltaSeconds,
         )
         spawnDueEnemies()
+        updateBurrow()
         moveEnemies(deltaSeconds)
         if (state.status == MatchStatus.LOST) return
         fireTowers(deltaSeconds)
@@ -204,6 +206,7 @@ class GameEngine(
                 armor = definition.parameters.doubleParameter("armor", 0.0),
                 bounty = definition.bounty,
                 leakDamage = definition.leakDamage,
+                nextBurrowAt = definition.parameters.doubleParameter("burrowInterval", 0.0),
             )
             nextEnemyId += 1
             cursor += 1
@@ -212,6 +215,27 @@ class GameEngine(
             enemies = enemies,
             spawnCursor = cursor,
             nextEnemyId = nextEnemyId,
+        )
+    }
+
+    private fun updateBurrow() {
+        state = state.copy(
+            enemies = state.enemies.map { enemy ->
+                val definition = enemyDefinition(enemy.definitionId)
+                val interval = definition.parameters.doubleParameter("burrowInterval", 0.0)
+                val duration = definition.parameters.doubleParameter("burrowDuration", 0.0)
+                val startsBurrow = interval > 0.0 && duration > 0.0 &&
+                    state.elapsedSeconds >= enemy.nextBurrowAt &&
+                    state.elapsedSeconds >= enemy.burrowUntil
+                if (startsBurrow) {
+                    enemy.copy(
+                        burrowUntil = state.elapsedSeconds + duration,
+                        nextBurrowAt = enemy.nextBurrowAt + interval,
+                    )
+                } else {
+                    enemy
+                }
+            },
         )
     }
 
@@ -269,12 +293,75 @@ class GameEngine(
             }
         }
 
+        fun tickDamageOverTime(deltaSeconds: Double) {
+            val enemyIds = enemies.map { it.id }
+            for (enemyId in enemyIds) {
+                val enemyIndex = enemies.indexOfFirst { it.id == enemyId }
+                if (enemyIndex < 0) continue
+                val enemy = enemies[enemyIndex]
+                if (enemy.damageOverTime.isEmpty()) continue
+                val updatedEffects = enemy.damageOverTime.mapNotNull { effect ->
+                    val accumulator = effect.tickAccumulator + deltaSeconds
+                    val due = (accumulator / DAMAGE_TICK_SECONDS).toInt()
+                    if (due == 0) return@mapNotNull effect.copy(tickAccumulator = accumulator)
+                    val ticksToApply = min(due, effect.ticksRemaining)
+                    repeat(ticksToApply) {
+                        dealDamage(enemyId, effect.damagePerTick, effect.sourceTowerId)
+                    }
+                    val remaining = effect.ticksRemaining - ticksToApply
+                    val remainder = accumulator - ticksToApply * DAMAGE_TICK_SECONDS
+                    if (remaining <= 0 || enemies.none { it.id == enemyId }) {
+                        null
+                    } else {
+                        effect.copy(ticksRemaining = remaining, tickAccumulator = remainder)
+                    }
+                }
+                val currentIndex = enemies.indexOfFirst { it.id == enemyId }
+                if (currentIndex >= 0) {
+                    enemies[currentIndex] = enemies[currentIndex].copy(damageOverTime = updatedEffects)
+                }
+            }
+        }
+
+        fun applyDamageOverTime(
+            enemyId: Long,
+            type: DamageOverTimeType,
+            definition: TowerDefinition,
+            stats: TowerStats,
+            towerId: Long,
+        ) {
+            val index = enemies.indexOfFirst { it.id == enemyId }
+            if (index < 0) return
+            val prefix = if (type == DamageOverTimeType.BURN) "burn" else "poison"
+            val totalDamage = definition.parameters.doubleParameter("${prefix}Damage", 0.0) * stats.potency
+            val duration = definition.parameters.doubleParameter("${prefix}Duration", 0.0) * stats.potency
+            if (totalDamage <= 0.0 || duration <= 0.0) return
+            val ticks = maxOf(1, ceil(duration / DAMAGE_TICK_SECONDS).toInt())
+            val effect = DamageOverTimeState(
+                type = type,
+                ticksRemaining = ticks,
+                tickAccumulator = 0.0,
+                damagePerTick = totalDamage / ticks,
+                sourceTowerId = towerId,
+            )
+            val enemy = enemies[index]
+            val existingAccumulator = enemy.damageOverTime.firstOrNull { it.type == type }?.tickAccumulator ?: 0.0
+            enemies[index] = enemy.copy(
+                damageOverTime = enemy.damageOverTime.filterNot { it.type == type } +
+                    effect.copy(tickAccumulator = existingAccumulator),
+            )
+        }
+
+        fun isTargetable(enemy: EnemyState): Boolean = state.elapsedSeconds >= enemy.burrowUntil
+
+        tickDamageOverTime(deltaSeconds)
+
         fun distanceToTower(tower: TowerState, enemy: EnemyState): Double =
             GamePosition(tower.cell.x.toDouble(), tower.cell.y.toDouble())
                 .distanceTo(pathGeometry.positionAt(enemy.distance))
 
         fun findTarget(tower: TowerState, range: Double): EnemyState? {
-            val candidates = enemies.filter { distanceToTower(tower, it) <= range }
+            val candidates = enemies.filter { isTargetable(it) && distanceToTower(tower, it) <= range }
             return when (tower.targeting) {
                 TargetingMode.FIRST -> candidates.maxWithOrNull(
                     compareBy<EnemyState> { it.distance }.thenBy { it.id },
@@ -320,13 +407,21 @@ class GameEngine(
                     val center = pathGeometry.positionAt(target.distance)
                     val radius = definition.parameters.doubleParameter("splashRadius", 0.8) * stats.effectScale
                     val targets = enemies.filter {
-                        pathGeometry.positionAt(it.distance).distanceTo(center) <= radius
+                        isTargetable(it) && pathGeometry.positionAt(it.distance).distanceTo(center) <= radius
                     }.map { it.id }
                     targets.forEach { dealDamage(it, stats.damage, tower.id) }
                 }
                 TowerBehavior.SLOW -> {
                     dealDamage(target.id, stats.damage, tower.id)
                     applySlow(target.id, definition, stats)
+                }
+                TowerBehavior.BURN -> {
+                    dealDamage(target.id, stats.damage, tower.id)
+                    applyDamageOverTime(target.id, DamageOverTimeType.BURN, definition, stats, tower.id)
+                }
+                TowerBehavior.POISON -> {
+                    dealDamage(target.id, stats.damage, tower.id)
+                    applyDamageOverTime(target.id, DamageOverTimeType.POISON, definition, stats, tower.id)
                 }
                 TowerBehavior.CHAIN -> {
                     val maxTargets = definition.parameters.intParameter("targets", 3) + tower.level - 1
@@ -336,7 +431,7 @@ class GameEngine(
                     for (jump in 0 until maxTargets) {
                         if (jump > 0) {
                             val position = pathGeometry.positionAt(current.distance)
-                            current = enemies.filter { it.id !in hit }
+                            current = enemies.filter { it.id !in hit && isTargetable(it) }
                                 .map { enemy -> enemy to position.distanceTo(pathGeometry.positionAt(enemy.distance)) }
                                 .filter { it.second <= chainRadius }
                                 .minWithOrNull(compareBy<Pair<EnemyState, Double>> { it.second }.thenBy { it.first.id })
@@ -347,7 +442,7 @@ class GameEngine(
                     }
                 }
                 else -> throw UnsupportedOperationException(
-                    "${definition.behavior} is not part of the Greenfield vertical slice",
+                    "${definition.behavior} is not part of the enabled game content",
                 )
             }
             towers[index] = towers[index].copy(cooldownRemaining = definition.cooldown)
@@ -378,6 +473,7 @@ class GameEngine(
 
     private companion object {
         const val FIXED_STEP_SECONDS = 1.0 / 60.0
+        const val DAMAGE_TICK_SECONDS = 0.5
         const val EPSILON = 1e-9
     }
 }
