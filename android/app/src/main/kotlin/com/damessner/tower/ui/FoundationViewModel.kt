@@ -54,6 +54,31 @@ class FoundationViewModel(
             }
         }
     }
+
+    fun completeMap(mapId: String) {
+        val ready = mutableState.value as? FoundationUiState.Ready ?: return
+        if (mapId in ready.save.completedMapIds) return
+        viewModelScope.launch {
+            try {
+                saveStore.write(Progression.completeMap(ready.content, ready.save, mapId))
+            } catch (error: Exception) {
+                mutableState.value = FoundationUiState.Error(error.message ?: "Unable to save map completion")
+            }
+        }
+    }
+
+    fun updateGameSpeed(speed: Int) {
+        val ready = mutableState.value as? FoundationUiState.Ready ?: return
+        viewModelScope.launch {
+            try {
+                saveStore.write(
+                    ready.save.copy(settings = ready.save.settings.copy(gameSpeed = speed)),
+                )
+            } catch (error: Exception) {
+                mutableState.value = FoundationUiState.Error(error.message ?: "Unable to save game speed")
+            }
+        }
+    }
 }
 
 class FoundationViewModelFactory(

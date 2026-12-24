@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.damessner.tower.core.model.GameContent
+import com.damessner.tower.core.model.GameMap
 import com.damessner.tower.core.model.TowerDefinition
 import com.damessner.tower.core.progress.Progression
 import com.damessner.tower.core.progress.SaveData
@@ -74,6 +75,8 @@ fun FoundationScreen(viewModel: FoundationViewModel) {
                 content = current.content,
                 save = current.save,
                 onMapSelected = viewModel::selectMap,
+                onMatchCompleted = viewModel::completeMap,
+                onSpeedChanged = viewModel::updateGameSpeed,
             )
         }
     }
@@ -84,14 +87,10 @@ private fun FoundationContent(
     content: GameContent,
     save: SaveData,
     onMapSelected: (String) -> Unit,
+    onMatchCompleted: (String) -> Unit,
+    onSpeedChanged: (Int) -> Unit,
 ) {
     val selectedMap = content.maps.first { it.id == save.selectedMapId }
-    val availableTowers = Progression.availableTowers(content, save)
-    var selectedTowerId by rememberSaveable { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(save.unlockedMapIds) {
-        if (selectedTowerId !in availableTowers.map { it.id }) selectedTowerId = null
-    }
 
     Column(
         modifier = Modifier
@@ -103,7 +102,7 @@ private fun FoundationContent(
         Column {
             Text("Tower Defense", style = MaterialTheme.typography.headlineMedium)
             Text(
-                text = "Step 2 · Kotlin foundation",
+                text = "Step 3 · Greenfield vertical slice",
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -135,41 +134,56 @@ private fun FoundationContent(
             )
         }
 
-        MapCanvas(
-            map = selectedMap,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 10f)
-                .clip(RoundedCornerShape(16.dp))
-                .border(1.dp, parseColor(selectedMap.theme.accent).copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
-        )
-
-        Text(
-            text = "Available towers (${availableTowers.size})",
-            style = MaterialTheme.typography.titleMedium,
-        )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(availableTowers, key = { it.id }) { tower ->
-                TowerPaletteItem(
-                    tower = tower,
-                    selected = tower.id == selectedTowerId,
-                    onClick = {
-                        selectedTowerId = if (selectedTowerId == tower.id) null else tower.id
-                    },
-                )
-            }
+        if (selectedMap.id == "greenfield") {
+            GreenfieldGame(
+                content = content,
+                save = save,
+                map = selectedMap,
+                onMatchCompleted = onMatchCompleted,
+                onSpeedChanged = onSpeedChanged,
+            )
+        } else {
+            MapPreview(content = content, save = save, map = selectedMap)
         }
-
-        Text(
-            text = "Pure Kotlin core · fixed 60 Hz clock · DataStore save v${save.version}",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp,
-        )
     }
 }
 
 @Composable
-private fun TowerPaletteItem(
+private fun MapPreview(content: GameContent, save: SaveData, map: GameMap) {
+    val availableTowers = Progression.availableTowers(content, save)
+    var selectedTowerId by rememberSaveable(map.id) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(save.unlockedMapIds) {
+        if (selectedTowerId !in availableTowers.map { it.id }) selectedTowerId = null
+    }
+
+    Text(
+        text = "Gameplay for this map arrives in the full-content step.",
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 13.sp,
+    )
+    MapCanvas(
+        map = map,
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 10f)
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, parseColor(map.theme.accent).copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
+    )
+    Text("Available towers (${availableTowers.size})", style = MaterialTheme.typography.titleMedium)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(availableTowers, key = { it.id }) { tower ->
+            TowerPaletteItem(
+                tower = tower,
+                selected = tower.id == selectedTowerId,
+                onClick = { selectedTowerId = if (selectedTowerId == tower.id) null else tower.id },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun TowerPaletteItem(
     tower: TowerDefinition,
     selected: Boolean,
     onClick: () -> Unit,

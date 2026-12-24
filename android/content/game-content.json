@@ -2,7 +2,7 @@
   "version": 1,
   "settings": {
     "startingLives": 20,
-    "startingGold": 300,
+    "startingGold": 400,
     "waveClearBase": 20,
     "waveClearPerWave": 5,
     "sellRefund": 0.7,

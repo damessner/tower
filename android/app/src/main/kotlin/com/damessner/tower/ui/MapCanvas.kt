@@ -1,8 +1,10 @@
 package com.damessner.tower.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -13,6 +15,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -22,8 +25,15 @@ import androidx.compose.ui.unit.sp
 import com.damessner.tower.core.model.Cell
 import com.damessner.tower.core.model.GameMap
 
+data class RangeOverlay(val cell: Cell, val radius: Double, val color: Color)
+
 @Composable
-fun MapCanvas(map: GameMap, modifier: Modifier = Modifier) {
+fun MapCanvas(
+    map: GameMap,
+    modifier: Modifier = Modifier,
+    rangeOverlay: RangeOverlay? = null,
+    onCellTap: ((Cell) -> Unit)? = null,
+) {
     val textMeasurer = rememberTextMeasurer()
     val colors = remember(map) {
         MapColors(
@@ -33,7 +43,22 @@ fun MapCanvas(map: GameMap, modifier: Modifier = Modifier) {
         )
     }
 
-    Canvas(modifier) {
+    val currentOnCellTap = rememberUpdatedState(onCellTap)
+    val tapModifier = if (onCellTap == null) {
+        Modifier
+    } else {
+        Modifier.pointerInput(map) {
+            detectTapGestures { offset ->
+                val cell = Cell(
+                    x = (offset.x / size.width * GRID_COLUMNS).toInt().coerceIn(0, GRID_COLUMNS - 1),
+                    y = (offset.y / size.height * GRID_ROWS).toInt().coerceIn(0, GRID_ROWS - 1),
+                )
+                currentOnCellTap.value?.invoke(cell)
+            }
+        }
+    }
+
+    Canvas(modifier.then(tapModifier)) {
         drawRect(colors.field)
         val cellWidth = size.width / GRID_COLUMNS
         val cellHeight = size.height / GRID_ROWS
@@ -85,6 +110,21 @@ fun MapCanvas(map: GameMap, modifier: Modifier = Modifier) {
                 cap = StrokeCap.Round,
             ),
         )
+
+        if (rangeOverlay != null) {
+            val center = cellOffset(rangeOverlay.cell)
+            val radius = (rangeOverlay.radius * cellWidth).toFloat()
+            drawCircle(rangeOverlay.color.copy(alpha = 0.08f), radius, center)
+            drawCircle(
+                color = rangeOverlay.color.copy(alpha = 0.65f),
+                radius = radius,
+                center = center,
+                style = Stroke(
+                    width = 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),
+                ),
+            )
+        }
 
         val plotSize = minOf(cellWidth, cellHeight) * 0.70f
         map.plots.forEach { cell ->

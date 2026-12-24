@@ -1,0 +1,383 @@
+package com.damessner.tower.core.engine
+
+import com.damessner.tower.core.model.Cell
+import com.damessner.tower.core.model.EnemyDefinition
+import com.damessner.tower.core.model.GameContent
+import com.damessner.tower.core.model.TargetingMode
+import com.damessner.tower.core.model.TowerBehavior
+import com.damessner.tower.core.model.TowerDefinition
+import kotlin.math.min
+import kotlin.math.sqrt
+
+class GameEngine(
+    private val content: GameContent,
+    mapId: String,
+    initialSpeed: Int = 1,
+) {
+    private val map = content.maps.first { it.id == mapId }
+    val pathGeometry = PathGeometry(map.path)
+    val totalWaves: Int = map.waves.size
+    private val clock = SimulationClock()
+
+    var state = GameState(
+        mapId = mapId,
+        status = MatchStatus.READY,
+        lives = content.settings.startingLives,
+        gold = content.settings.startingGold,
+        currentWave = 0,
+        waveActive = false,
+        speed = initialSpeed,
+        elapsedSeconds = 0.0,
+        waveSeconds = 0.0,
+        enemies = emptyList(),
+        towers = emptyList(),
+        spawnQueue = emptyList(),
+        spawnCursor = 0,
+        nextEnemyId = 1L,
+        nextTowerId = 1L,
+    )
+        private set
+
+    init {
+        require(initialSpeed in 1..3) { "Speed must be between 1 and 3" }
+    }
+
+    fun placeTower(definitionId: String, cell: Cell): Boolean {
+        if (state.status == MatchStatus.WON || state.status == MatchStatus.LOST) return false
+        val definition = content.towers.firstOrNull { it.id == definitionId } ?: return false
+        if (cell !in map.plots || state.towers.any { it.cell == cell }) return false
+        if (state.gold < definition.cost) return false
+        val tower = TowerState(
+            id = state.nextTowerId,
+            definitionId = definitionId,
+            cell = cell,
+            level = 1,
+            investment = definition.cost,
+            targeting = definition.targeting,
+        )
+        state = state.copy(
+            gold = state.gold - definition.cost,
+            towers = state.towers + tower,
+            nextTowerId = state.nextTowerId + 1,
+        )
+        return true
+    }
+
+    fun upgradeTower(towerId: Long): Boolean {
+        if (state.status == MatchStatus.WON || state.status == MatchStatus.LOST) return false
+        val tower = state.towers.firstOrNull { it.id == towerId } ?: return false
+        val definition = towerDefinition(tower.definitionId)
+        if (tower.level >= content.settings.maxTowerLevel) return false
+        val cost = TowerRules.upgradeCost(definition, tower.level) ?: return false
+        if (state.gold < cost) return false
+        state = state.copy(
+            gold = state.gold - cost,
+            towers = state.towers.map {
+                if (it.id == towerId) it.copy(level = it.level + 1, investment = it.investment + cost) else it
+            },
+        )
+        return true
+    }
+
+    fun sellTower(towerId: Long): Boolean {
+        val tower = state.towers.firstOrNull { it.id == towerId } ?: return false
+        val refund = TowerRules.sellValue(tower.investment, content.settings.sellRefund)
+        state = state.copy(
+            gold = state.gold + refund,
+            towers = state.towers.filterNot { it.id == towerId },
+        )
+        return true
+    }
+
+    fun setTargeting(towerId: Long, targeting: TargetingMode): Boolean {
+        if (state.towers.none { it.id == towerId }) return false
+        state = state.copy(
+            towers = state.towers.map { if (it.id == towerId) it.copy(targeting = targeting) else it },
+        )
+        return true
+    }
+
+    fun startWave(): Boolean {
+        if (state.status != MatchStatus.READY || state.currentWave >= map.waves.size) return false
+        val wave = map.waves[state.currentWave]
+        val queue = wave.groups.flatMapIndexed { groupIndex, group ->
+            (0 until group.count).map { index ->
+                SpawnEntry(
+                    enemyId = group.enemy,
+                    time = group.delay + index * group.interval,
+                    order = groupIndex * 100_000 + index,
+                )
+            }
+        }.sortedWith(compareBy<SpawnEntry> { it.time }.thenBy { it.order })
+        state = state.copy(
+            status = MatchStatus.RUNNING,
+            currentWave = state.currentWave + 1,
+            waveActive = true,
+            waveSeconds = 0.0,
+            spawnQueue = queue,
+            spawnCursor = 0,
+        )
+        return true
+    }
+
+    fun togglePause() {
+        state = when (state.status) {
+            MatchStatus.RUNNING -> state.copy(status = MatchStatus.PAUSED)
+            MatchStatus.PAUSED -> state.copy(status = MatchStatus.RUNNING)
+            else -> state
+        }
+    }
+
+    fun setSpeed(speed: Int) {
+        require(speed in 1..3) { "Speed must be between 1 and 3" }
+        state = state.copy(speed = speed)
+    }
+
+    fun advance(frameSeconds: Double) {
+        if (state.status != MatchStatus.RUNNING) return
+        val frames = clock.advance(frameSeconds)
+        for (frame in 0 until frames) {
+            if (state.status != MatchStatus.RUNNING) break
+            val speed = state.speed
+            for (step in 0 until speed) {
+                if (state.status != MatchStatus.RUNNING) break
+                tick(FIXED_STEP_SECONDS)
+            }
+        }
+    }
+
+    fun advanceSimulation(seconds: Double) {
+        require(seconds >= 0.0 && seconds.isFinite()) { "Invalid simulation duration" }
+        val steps = (seconds / FIXED_STEP_SECONDS).toInt()
+        for (step in 0 until steps) {
+            if (state.status != MatchStatus.RUNNING) break
+            tick(FIXED_STEP_SECONDS)
+        }
+    }
+
+    fun towerDefinition(definitionId: String): TowerDefinition =
+        content.towers.first { it.id == definitionId }
+
+    fun enemyDefinition(definitionId: String): EnemyDefinition =
+        content.enemies.first { it.id == definitionId }
+
+    fun statsFor(tower: TowerState): TowerStats =
+        TowerRules.stats(towerDefinition(tower.definitionId), tower.level)
+
+    fun upgradeCostFor(towerId: Long): Int? {
+        val tower = state.towers.firstOrNull { it.id == towerId } ?: return null
+        return TowerRules.upgradeCost(towerDefinition(tower.definitionId), tower.level)
+    }
+
+    fun sellValueFor(towerId: Long): Int? {
+        val tower = state.towers.firstOrNull { it.id == towerId } ?: return null
+        return TowerRules.sellValue(tower.investment, content.settings.sellRefund)
+    }
+
+    fun positionOf(enemy: EnemyState): GamePosition = pathGeometry.positionAt(enemy.distance)
+
+    private fun tick(deltaSeconds: Double) {
+        state = state.copy(
+            elapsedSeconds = state.elapsedSeconds + deltaSeconds,
+            waveSeconds = state.waveSeconds + deltaSeconds,
+        )
+        spawnDueEnemies()
+        moveEnemies(deltaSeconds)
+        if (state.status == MatchStatus.LOST) return
+        fireTowers(deltaSeconds)
+        completeWaveIfReady()
+    }
+
+    private fun spawnDueEnemies() {
+        var cursor = state.spawnCursor
+        var nextEnemyId = state.nextEnemyId
+        val enemies = state.enemies.toMutableList()
+        while (cursor < state.spawnQueue.size && state.spawnQueue[cursor].time <= state.waveSeconds + EPSILON) {
+            val spawn = state.spawnQueue[cursor]
+            val definition = enemyDefinition(spawn.enemyId)
+            enemies += EnemyState(
+                id = nextEnemyId,
+                definitionId = definition.id,
+                health = definition.health,
+                maxHealth = definition.health,
+                distance = 0.0,
+                armor = definition.parameters.doubleParameter("armor", 0.0),
+                bounty = definition.bounty,
+                leakDamage = definition.leakDamage,
+            )
+            nextEnemyId += 1
+            cursor += 1
+        }
+        state = state.copy(
+            enemies = enemies,
+            spawnCursor = cursor,
+            nextEnemyId = nextEnemyId,
+        )
+    }
+
+    private fun moveEnemies(deltaSeconds: Double) {
+        var lives = state.lives
+        val moved = state.enemies.mapNotNull { enemy ->
+            val definition = enemyDefinition(enemy.definitionId)
+            val slowActive = state.elapsedSeconds < enemy.slowUntil
+            val slowFactor = if (slowActive) enemy.slowFactor else 1.0
+            val distance = enemy.distance + definition.speed * slowFactor * deltaSeconds
+            if (distance >= pathGeometry.totalLength) {
+                lives -= enemy.leakDamage
+                null
+            } else {
+                enemy.copy(
+                    distance = distance,
+                    slowFactor = slowFactor,
+                    slowUntil = if (slowActive) enemy.slowUntil else 0.0,
+                )
+            }
+        }
+        state = state.copy(enemies = moved, lives = lives)
+        if (lives <= 0) {
+            state = state.copy(lives = 0, status = MatchStatus.LOST, waveActive = false)
+        }
+    }
+
+    private fun fireTowers(deltaSeconds: Double) {
+        val enemies = state.enemies.toMutableList()
+        val towers = state.towers.toMutableList()
+        var gold = state.gold
+
+        for (index in towers.indices) {
+            val tower = towers[index]
+            towers[index] = tower.copy(
+                cooldownRemaining = (tower.cooldownRemaining - deltaSeconds).coerceAtLeast(0.0),
+            )
+        }
+
+        fun dealDamage(enemyId: Long, rawDamage: Double, towerId: Long) {
+            val enemyIndex = enemies.indexOfFirst { it.id == enemyId }
+            if (enemyIndex < 0) return
+            val enemy = enemies[enemyIndex]
+            val damage = (rawDamage - enemy.armor).coerceAtLeast(1.0).coerceAtMost(enemy.health)
+            val towerIndex = towers.indexOfFirst { it.id == towerId }
+            towers[towerIndex] = towers[towerIndex].copy(
+                damageDealt = towers[towerIndex].damageDealt + damage,
+            )
+            if (damage >= enemy.health) {
+                enemies.removeAt(enemyIndex)
+                gold += enemy.bounty
+                towers[towerIndex] = towers[towerIndex].copy(kills = towers[towerIndex].kills + 1)
+            } else {
+                enemies[enemyIndex] = enemy.copy(health = enemy.health - damage)
+            }
+        }
+
+        fun distanceToTower(tower: TowerState, enemy: EnemyState): Double =
+            GamePosition(tower.cell.x.toDouble(), tower.cell.y.toDouble())
+                .distanceTo(pathGeometry.positionAt(enemy.distance))
+
+        fun findTarget(tower: TowerState, range: Double): EnemyState? {
+            val candidates = enemies.filter { distanceToTower(tower, it) <= range }
+            return when (tower.targeting) {
+                TargetingMode.FIRST -> candidates.maxWithOrNull(
+                    compareBy<EnemyState> { it.distance }.thenBy { it.id },
+                )
+                TargetingMode.LAST -> candidates.minWithOrNull(
+                    compareBy<EnemyState> { it.distance }.thenBy { it.id },
+                )
+                TargetingMode.STRONGEST -> candidates.maxWithOrNull(
+                    compareBy<EnemyState> { it.health }.thenBy { it.distance },
+                )
+                TargetingMode.WEAKEST -> candidates.minWithOrNull(
+                    compareBy<EnemyState> { it.health }.thenBy { it.distance },
+                )
+                TargetingMode.CLOSEST -> candidates.minWithOrNull(
+                    compareBy<EnemyState> { distanceToTower(tower, it) }.thenBy { it.id },
+                )
+            }
+        }
+
+        fun applySlow(enemyId: Long, definition: TowerDefinition, stats: TowerStats) {
+            val index = enemies.indexOfFirst { it.id == enemyId }
+            if (index < 0) return
+            val enemy = enemies[index]
+            val factor = definition.parameters.doubleParameter("slowFactor", 0.5)
+            val duration = definition.parameters.doubleParameter("duration", 2.0) * stats.potency
+            val currentFactor = if (state.elapsedSeconds < enemy.slowUntil) enemy.slowFactor else 1.0
+            enemies[index] = enemy.copy(
+                slowFactor = min(currentFactor, factor),
+                slowUntil = maxOf(enemy.slowUntil, state.elapsedSeconds + duration),
+            )
+        }
+
+        for (index in towers.indices) {
+            val tower = towers[index]
+            if (tower.cooldownRemaining > 0.0) continue
+            val definition = towerDefinition(tower.definitionId)
+            val stats = TowerRules.stats(definition, tower.level)
+            val target = findTarget(tower, stats.range) ?: continue
+
+            when (definition.behavior) {
+                TowerBehavior.SINGLE_TARGET -> dealDamage(target.id, stats.damage, tower.id)
+                TowerBehavior.SPLASH -> {
+                    val center = pathGeometry.positionAt(target.distance)
+                    val radius = definition.parameters.doubleParameter("splashRadius", 0.8) * stats.effectScale
+                    val targets = enemies.filter {
+                        pathGeometry.positionAt(it.distance).distanceTo(center) <= radius
+                    }.map { it.id }
+                    targets.forEach { dealDamage(it, stats.damage, tower.id) }
+                }
+                TowerBehavior.SLOW -> {
+                    dealDamage(target.id, stats.damage, tower.id)
+                    applySlow(target.id, definition, stats)
+                }
+                TowerBehavior.CHAIN -> {
+                    val maxTargets = definition.parameters.intParameter("targets", 3) + tower.level - 1
+                    val chainRadius = definition.parameters.doubleParameter("chainRadius", 2.0) * stats.effectScale
+                    val hit = mutableSetOf<Long>()
+                    var current = target
+                    for (jump in 0 until maxTargets) {
+                        if (jump > 0) {
+                            val position = pathGeometry.positionAt(current.distance)
+                            current = enemies.filter { it.id !in hit }
+                                .map { enemy -> enemy to position.distanceTo(pathGeometry.positionAt(enemy.distance)) }
+                                .filter { it.second <= chainRadius }
+                                .minWithOrNull(compareBy<Pair<EnemyState, Double>> { it.second }.thenBy { it.first.id })
+                                ?.first ?: break
+                        }
+                        hit += current.id
+                        dealDamage(current.id, stats.damage, tower.id)
+                    }
+                }
+                else -> throw UnsupportedOperationException(
+                    "${definition.behavior} is not part of the Greenfield vertical slice",
+                )
+            }
+            towers[index] = towers[index].copy(cooldownRemaining = definition.cooldown)
+        }
+
+        state = state.copy(enemies = enemies, towers = towers, gold = gold)
+    }
+
+    private fun completeWaveIfReady() {
+        if (!state.waveActive || state.spawnCursor < state.spawnQueue.size || state.enemies.isNotEmpty()) return
+        val bonus = content.settings.waveClearBase + content.settings.waveClearPerWave * state.currentWave
+        val won = state.currentWave >= map.waves.size
+        state = state.copy(
+            gold = state.gold + bonus,
+            waveActive = false,
+            status = if (won) MatchStatus.WON else MatchStatus.READY,
+            spawnQueue = emptyList(),
+            spawnCursor = 0,
+            waveSeconds = 0.0,
+        )
+    }
+
+    private fun GamePosition.distanceTo(other: GamePosition): Double {
+        val dx = x - other.x
+        val dy = y - other.y
+        return sqrt(dx * dx + dy * dy)
+    }
+
+    private companion object {
+        const val FIXED_STEP_SECONDS = 1.0 / 60.0
+        const val EPSILON = 1e-9
+    }
+}

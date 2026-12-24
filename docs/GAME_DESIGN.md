@@ -1,6 +1,6 @@
 # Tower Defense Game Design Baseline
 
-Status: **Baseline v0.1 — ready for review**. The approved scope is four maps, sixteen towers, and twelve enemies. Numeric values below are implementation and balancing targets, not final shipped balance.
+Status: **Baseline v0.2 — Greenfield balance checked**. The approved scope is four maps, sixteen towers, and twelve enemies. Numeric values below are implementation and balancing targets, not final shipped balance.
 
 ## 1. Product target
 
@@ -25,7 +25,7 @@ Status: **Baseline v0.1 — ready for review**. The approved scope is four maps,
 | Setting | Baseline |
 | --- | --- |
 | Starting lives | 20 |
-| Starting gold | 300 |
+| Starting gold | 400 |
 | Wave clear bonus | 20 + 5 × completed wave number |
 | Tower levels | 3: base level plus two upgrades |
 | Upgrade cost | Level 2: 75% of base cost; level 3: 125% of base cost, rounded to nearest 5 |
@@ -142,4 +142,4 @@ Greenfield must support the complete loop with Arrow, Cannon, Frost, and Tesla a
 
 ## 10. Review notes
 
-The scope and unlock structure are approved for implementation. Costs, bounties, leak damage, upgrade scaling, and wave bonuses are baseline v0.1 values and should be treated as the first balancing pass, not immutable final values.
+The scope and unlock structure are approved for implementation. Starting gold increased from 300 to 400 after the first headless Greenfield strategy could not fund adequate coverage by wave 4; 400 passes the same ten-wave strategy. Other costs, bounties, leak damage, upgrade scaling, and wave bonuses remain baseline values for further balancing, not immutable final values.
