@@ -1,0 +1,79 @@
+name: Release APK
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v1.4"
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve version from tag
+        id: version
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
+          PATCH="${PATCH:-0}"
+          CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build game and inline it for the APK
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npx vite build --base=./
+          python3 scripts/inline_dist.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Install Android platform and build tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Restore signing keystore from secret
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TOWER_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/tower.keystore"
+            echo "keystore=$RUNNER_TEMP/tower.keystore" >> "$GITHUB_OUTPUT"
+            echo "signed=stable" >> "$GITHUB_OUTPUT"
+          else
+            echo "keystore=$RUNNER_TEMP/ephemeral.keystore" >> "$GITHUB_OUTPUT"
+            echo "signed=ephemeral" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build APK
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.version }}
+          KEYSTORE_PATH: ${{ steps.signing.outputs.keystore }}
+          KEYSTORE_PASSWORD: ${{ secrets.TOWER_KEYSTORE_PASSWORD || 'android' }}
+          OUTPUT_APK: ${{ github.workspace }}/tower.apk
+        run: bash android/build-apk.sh
+      - name: Verify APK
+        run: |
+          BT="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/ | sort -V | tail -1)"
+          "${BT}aapt2" dump badging tower.apk | head -5
+          "${BT}apksigner" verify --verbose tower.apk
+          ls -lh tower.apk
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Tower ${{ steps.version.outputs.tag }}
+          files: tower.apk
+          generate_release_notes: true
