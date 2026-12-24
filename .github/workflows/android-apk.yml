@@ -21,6 +21,8 @@ jobs:
     defaults:
       run:
         working-directory: android
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -31,16 +33,20 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Install Android SDK 35
         run: |
-          yes | sdkmanager --licenses > /dev/null
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          SDK_MANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          if [ -z "$SDK_MANAGER" ]; then
+            echo "No Android sdkmanager found under $ANDROID_HOME/cmdline-tools"
+            exit 1
+          fi
+          set +o pipefail
+          yes | "$SDK_MANAGER" --licenses > /dev/null
+          set -o pipefail
+          "$SDK_MANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Run JVM tests, Android lint, and APK build
         run: ./gradlew :core:test :app:lintDebug :app:assembleDebug --no-daemon
