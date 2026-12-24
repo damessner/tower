@@ -1,0 +1,223 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "game-data.schema.json",
+  "title": "Tower defense runtime content",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "settings", "maps", "towers", "enemies"],
+  "properties": {
+    "version": { "const": 1 },
+    "settings": { "$ref": "#/$defs/settings" },
+    "maps": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/map" }
+    },
+    "towers": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/tower" }
+    },
+    "enemies": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/enemy" }
+    }
+  },
+  "$defs": {
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "startingLives",
+        "startingGold",
+        "waveClearBase",
+        "waveClearPerWave",
+        "sellRefund",
+        "maxTowerLevel"
+      ],
+      "properties": {
+        "startingLives": { "type": "integer", "minimum": 1 },
+        "startingGold": { "type": "integer", "minimum": 0 },
+        "waveClearBase": { "type": "integer", "minimum": 0 },
+        "waveClearPerWave": { "type": "integer", "minimum": 0 },
+        "sellRefund": { "type": "number", "minimum": 0, "maximum": 1 },
+        "maxTowerLevel": { "const": 3 }
+      }
+    },
+    "cell": {
+      "type": "array",
+      "prefixItems": [{ "type": "integer" }, { "type": "integer" }],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "map": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "order", "name", "unlockAfter", "path", "plots", "waves"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "order": { "type": "integer", "minimum": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "startingGold": { "type": "integer", "minimum": 1 },
+        "startingLives": { "type": "integer", "minimum": 1 },
+        "unlockAfter": { "type": ["string", "null"] },
+        "path": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "#/$defs/cell" }
+        },
+        "plots": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/cell" }
+        },
+        "theme": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "field": { "$ref": "#/$defs/color" },
+            "path": { "$ref": "#/$defs/color" },
+            "accent": { "$ref": "#/$defs/color" }
+          }
+        },
+        "waves": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/wave" }
+        }
+      }
+    },
+    "wave": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["wave", "groups"],
+      "properties": {
+        "wave": { "type": "integer", "minimum": 1 },
+        "groups": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/spawnGroup" }
+        }
+      }
+    },
+    "spawnGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enemy", "count", "interval", "delay"],
+      "properties": {
+        "enemy": { "type": "string", "minLength": 1 },
+        "count": { "type": "integer", "minimum": 1 },
+        "interval": { "type": "number", "exclusiveMinimum": 0 },
+        "delay": { "type": "number", "minimum": 0 }
+      }
+    },
+    "tower": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "color",
+        "accent",
+        "unlockMap",
+        "cost",
+        "range",
+        "damage",
+        "cooldown",
+        "behavior",
+        "targeting",
+        "upgradeCosts"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "color": { "$ref": "#/$defs/color" },
+        "accent": { "$ref": "#/$defs/color" },
+        "unlockMap": { "type": "string", "minLength": 1 },
+        "cost": { "type": "integer", "minimum": 1 },
+        "range": { "type": "number", "exclusiveMinimum": 0 },
+        "damage": { "type": "number", "exclusiveMinimum": 0 },
+        "cooldown": { "type": "number", "exclusiveMinimum": 0 },
+        "behavior": {
+          "enum": [
+            "single_target",
+            "splash",
+            "slow",
+            "chain",
+            "burn",
+            "poison",
+            "freeze",
+            "beam",
+            "autonomous",
+            "gravity",
+            "pierce",
+            "meteor",
+            "time_bubble"
+          ]
+        },
+        "targeting": {
+          "enum": ["first", "last", "strongest", "weakest", "closest"]
+        },
+        "upgradeCosts": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "integer", "minimum": 1 }
+        },
+        "parameters": { "type": "object" }
+      }
+    },
+    "enemy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "color",
+        "accent",
+        "introducedMap",
+        "health",
+        "speed",
+        "bounty",
+        "leakDamage",
+        "behaviors"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "color": { "$ref": "#/$defs/color" },
+        "accent": { "$ref": "#/$defs/color" },
+        "introducedMap": { "type": "string", "minLength": 1 },
+        "health": { "type": "number", "exclusiveMinimum": 0 },
+        "speed": { "type": "number", "exclusiveMinimum": 0 },
+        "bounty": { "type": "integer", "minimum": 0 },
+        "leakDamage": { "type": "integer", "minimum": 1 },
+        "behaviors": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "normal",
+              "armored",
+              "boss",
+              "burrow",
+              "slow_resistant",
+              "evasive",
+              "speed_aura",
+              "shielded",
+              "blinking",
+              "spawner"
+            ]
+          }
+        },
+        "parameters": { "type": "object" }
+      }
+    }
+  }
+}
