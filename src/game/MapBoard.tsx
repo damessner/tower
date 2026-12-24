@@ -1,16 +1,17 @@
 import { useState } from 'react';
-import { CELL, COLS, ENEMIES, PATH_D, PLOTS, ROWS, TOWERS, cellCenter } from './defs';
-import type { TowerDef, TowerId } from './defs';
+import { getTower } from './defs';
+import type { EnemyDef, TowerDef, TowerId } from './defs';
+import { CELL, COLS, PATH_WIDTH, ROWS, cellCenter, pathD } from './maps';
+import type { MapDef } from './maps';
 import { EnemySprite } from './EnemySprite';
 import { TowerSprite } from './TowerSprite';
 
 const WIDTH = COLS * CELL;
 const HEIGHT = ROWS * CELL;
-const PATH_WIDTH = CELL * 0.62;
-const SPAWN_Y = cellCenter([0, 1])[1];
-const BASE_Y = cellCenter([0, 8])[1];
 
 interface MapBoardProps {
+  map: MapDef;
+  enemies: EnemyDef[];
   selectedTowerId: TowerId | null;
   placements: Record<number, TowerId>;
   onPlace: (plot: number) => void;
@@ -18,7 +19,55 @@ interface MapBoardProps {
   showEnemies: boolean;
 }
 
+export function MapThumbnail({ map }: { map: MapDef }) {
+  const path = pathD(map);
+  return (
+    <svg
+      className="map-thumbnail"
+      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect width={WIDTH} height={HEIGHT} fill={map.theme.field} />
+      <path
+        d={path}
+        fill="none"
+        stroke={map.theme.pathEdge}
+        strokeWidth={PATH_WIDTH + 8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d={path}
+        fill="none"
+        stroke={map.theme.path}
+        strokeWidth={PATH_WIDTH}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {map.plots.map((plot, i) => {
+        const [x, y] = cellCenter(plot);
+        return (
+          <rect
+            key={i}
+            x={x - CELL / 2 + 9}
+            y={y - CELL / 2 + 9}
+            width={CELL - 18}
+            height={CELL - 18}
+            rx="6"
+            fill={map.theme.plotFill}
+            stroke={map.theme.plotStroke}
+            strokeWidth="2"
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
 export function MapBoard({
+  map,
+  enemies,
   selectedTowerId,
   placements,
   onPlace,
@@ -26,26 +75,29 @@ export function MapBoard({
   showEnemies,
 }: MapBoardProps) {
   const [hoverPlot, setHoverPlot] = useState<number | null>(null);
+  const path = pathD(map);
+  const spawnY = cellCenter([0, map.pathCells[0][1]])[1];
+  const baseY = cellCenter([0, map.pathCells[map.pathCells.length - 1][1]])[1];
 
-  const selectedTower = TOWERS.find((t) => t.id === selectedTowerId) ?? null;
+  const selectedTower = selectedTowerId ? getTower(selectedTowerId) : null;
   const hoverPlaced = hoverPlot !== null ? placements[hoverPlot] : undefined;
   const rangeDef: TowerDef | null =
     hoverPlot === null
       ? null
       : hoverPlaced
-        ? (TOWERS.find((t) => t.id === hoverPlaced) ?? null)
+        ? getTower(hoverPlaced)
         : selectedTower;
-  const [rangeX, rangeY] = hoverPlot !== null ? cellCenter(PLOTS[hoverPlot]) : [0, 0];
+  const [rangeX, rangeY] = hoverPlot !== null ? cellCenter(map.plots[hoverPlot]) : [0, 0];
 
   return (
-    <div className="map-wrap">
+    <div className="map-wrap" style={{ borderColor: map.theme.plotStroke }}>
       <svg
         className="map-svg"
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         role="img"
-        aria-label="Tower defense map"
+        aria-label={`${map.name} tower defense map`}
       >
-        <rect width={WIDTH} height={HEIGHT} fill="#0e1a13" />
+        <rect width={WIDTH} height={HEIGHT} fill={map.theme.field} />
 
         {Array.from({ length: COLS - 1 }, (_, i) => (
           <line
@@ -71,45 +123,42 @@ export function MapBoard({
         ))}
 
         <path
-          d={PATH_D}
+          d={path}
           fill="none"
-          stroke="#241d12"
+          stroke={map.theme.pathEdge}
           strokeWidth={PATH_WIDTH + 8}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
         <path
-          d={PATH_D}
+          d={path}
           fill="none"
-          stroke="#54452e"
+          stroke={map.theme.path}
           strokeWidth={PATH_WIDTH}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
         <path
-          d={PATH_D}
+          d={path}
           fill="none"
-          stroke="#8a7650"
+          stroke={map.theme.pathCenter}
           strokeWidth="2"
           strokeDasharray="6 8"
           strokeOpacity="0.6"
           strokeLinecap="round"
         />
 
-        <polygon
-          points={`4,${SPAWN_Y - 14} 26,${SPAWN_Y} 4,${SPAWN_Y + 14}`}
-          fill="#fca5a5"
-        />
-        <text x="32" y={SPAWN_Y - 20} fill="#fca5a5" fontSize="11" fontWeight="600">
+        <polygon points={`4,${spawnY - 14} 26,${spawnY} 4,${spawnY + 14}`} fill="#fca5a5" />
+        <text x="32" y={spawnY - 20} fill="#fca5a5" fontSize="11" fontWeight="600">
           SPAWN
         </text>
         <polygon
-          points={`${WIDTH - 26},${BASE_Y - 14} ${WIDTH - 4},${BASE_Y} ${WIDTH - 26},${BASE_Y + 14}`}
+          points={`${WIDTH - 26},${baseY - 14} ${WIDTH - 4},${baseY} ${WIDTH - 26},${baseY + 14}`}
           fill="#86efac"
         />
         <text
           x={WIDTH - 32}
-          y={BASE_Y - 20}
+          y={baseY - 20}
           fill="#86efac"
           fontSize="11"
           fontWeight="600"
@@ -132,7 +181,7 @@ export function MapBoard({
           />
         )}
 
-        {PLOTS.map((plot, i) => {
+        {map.plots.map((plot, i) => {
           const [cx, cy] = cellCenter(plot);
           const placedId = placements[i];
           const isHover = hoverPlot === i;
@@ -154,8 +203,8 @@ export function MapBoard({
                 width={CELL - 14}
                 height={CELL - 14}
                 rx="8"
-                fill={isHover ? '#1b2a3a' : '#16222e'}
-                stroke={isHover && rangeDef ? rangeDef.color : '#31435a'}
+                fill={isHover ? map.theme.plotHover : map.theme.plotFill}
+                stroke={isHover && rangeDef ? rangeDef.color : map.theme.plotStroke}
                 strokeWidth="1.5"
                 strokeDasharray={placedId ? undefined : '4 3'}
               />
@@ -174,13 +223,13 @@ export function MapBoard({
         })}
 
         {showEnemies &&
-          ENEMIES.map((enemy, i) => (
+          enemies.map((enemy, i) => (
             <g key={enemy.id}>
               <animateMotion
                 dur={`${enemy.travelSeconds}s`}
                 begin={`${-i * 3.5}s`}
                 repeatCount="indefinite"
-                path={PATH_D}
+                path={path}
                 rotate="auto"
               />
               <g transform={`translate(${-enemy.mapSize / 2},${-enemy.mapSize / 2})`}>
@@ -188,12 +237,7 @@ export function MapBoard({
               </g>
               <g transform={`translate(${-enemy.mapSize / 2},${-enemy.mapSize / 2 - 9})`}>
                 <rect width={enemy.mapSize} height="4" rx="2" fill="#0b1120" />
-                <rect
-                  width={enemy.mapSize}
-                  height="4"
-                  rx="2"
-                  fill={enemy.id === 'boss' ? '#c084fc' : '#4ade80'}
-                />
+                <rect width={enemy.mapSize} height="4" rx="2" fill={enemy.color} />
               </g>
             </g>
           ))}
