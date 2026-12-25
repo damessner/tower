@@ -122,20 +122,20 @@ export const MAPS: Record<MapId, MapDef> = {
     stars: 1,
     pathGrid: [[-1, 1], [13, 1], [13, 4], [2, 4], [2, 7], [16, 7]],
     theme: {
-      sky: ['#1c3529', '#162b26', '#101f27'],
+      sky: ['#3f7a4e', '#2f6347', '#24503e'],
       patches: ['rgba(64,130,84,', 'rgba(38,96,86,', 'rgba(96,120,62,', 'rgba(28,70,72,', 'rgba(120,104,58,'],
       detail: 'grass',
       ground1: 'rgba(140,205,145,0.5)', ground2: 'rgba(84,150,96,0.42)',
       flowerColors: ['#f2a7c3', '#ffd97a', '#c9b8ff', '#ffffff'], flowerCenter: '#f2c14e',
       roadShadow: 'rgba(0,0,0,0.4)',
-      road: ['#2c2015', '#46331f', '#5a4430', '#685136'],
+      road: ['#6b4e2e', '#8a683e', '#a37f4c', '#b8925a'],
       rut: 'rgba(40,28,16,0.35)',
-      stones: ['#7a6a55', '#6b5c49', '#857459', '#5f5142', '#77644c'],
+      stones: ['#c9b088', '#b89a6e', '#d6be96', '#a98a5f', '#c2a67c'],
       stoneEdge: 'rgba(24,16,9,0.4)', stoneHi: 'rgba(255,236,200,0.18)',
       edgeStones: ['#4c4238', '#55483c'],
       centerWear: 'rgba(236,208,160,0.09)',
       grid: 'rgba(220,240,225,0.045)', checker: 'rgba(255,255,255,0.018)',
-      silhouette: 'rgba(6,14,16,0.5)', vignette: 'rgba(2,6,10,0.52)',
+      silhouette: 'rgba(10,32,24,0.45)', vignette: 'rgba(2,6,10,0.26)',
       glowMoon: 'rgba(165,200,255,0.55)', glowCastle: 'rgba(255,178,92,0.5)', glowPortal: 'rgba(168,110,255,0.5)',
       portalCore: ['rgba(240,225,255,0.95)', 'rgba(178,120,255,0.85)', 'rgba(96,52,180,0.9)', 'rgba(40,18,84,0.95)'],
       portalAccent: 'rgba(216,180,255,0.9)',
@@ -151,7 +151,7 @@ export const MAPS: Record<MapId, MapDef> = {
     stars: 2,
     pathGrid: [[-1, 1], [4, 1], [4, 3], [10, 3], [10, 6], [5, 6], [5, 7], [16, 7]],
     theme: {
-      sky: ['#3a1c14', '#2c140e', '#1a0c08'],
+      sky: ['#7a3c22', '#5f2c18', '#47200f'],
       patches: ['rgba(180,80,40,', 'rgba(140,50,30,', 'rgba(200,120,50,', 'rgba(90,40,30,', 'rgba(220,140,60,'],
       detail: 'scrub',
       ground1: 'rgba(214,150,90,0.4)', ground2: 'rgba(160,100,60,0.35)',
@@ -164,7 +164,7 @@ export const MAPS: Record<MapId, MapDef> = {
       edgeStones: ['#5a3222', '#6b3d28'],
       centerWear: 'rgba(255,180,120,0.07)',
       grid: 'rgba(255,200,160,0.05)', checker: 'rgba(255,200,160,0.02)',
-      silhouette: 'rgba(20,6,4,0.55)', vignette: 'rgba(12,4,2,0.55)',
+      silhouette: 'rgba(20,6,4,0.55)', vignette: 'rgba(12,4,2,0.3)',
       glowMoon: 'rgba(255,160,80,0.5)', glowCastle: 'rgba(255,140,60,0.5)', glowPortal: 'rgba(255,90,40,0.55)',
       portalCore: ['rgba(255,240,220,0.95)', 'rgba(255,170,90,0.85)', 'rgba(200,80,30,0.9)', 'rgba(90,25,10,0.95)'],
       portalAccent: 'rgba(255,190,130,0.9)',
@@ -181,7 +181,7 @@ export const MAPS: Record<MapId, MapDef> = {
     enemyHpMult: 0.95, // long spiral already gives towers plenty of time
     pathGrid: [[-1, 1], [13, 1], [13, 8], [2, 8], [2, 3], [11, 3], [11, 6], [5, 6], [5, 4], [9, 4]],
     theme: {
-      sky: ['#16283c', '#101e30', '#0a1422'],
+      sky: ['#33597e', '#274a6e', '#1c3a5c'],
       patches: ['rgba(120,170,220,', 'rgba(80,130,180,', 'rgba(160,200,240,', 'rgba(60,100,150,', 'rgba(200,230,255,'],
       detail: 'snow',
       ground1: 'rgba(220,240,255,0.5)', ground2: 'rgba(170,210,240,0.4)',
@@ -194,7 +194,7 @@ export const MAPS: Record<MapId, MapDef> = {
       edgeStones: ['#3a5470', '#46617e'],
       centerWear: 'rgba(230,248,255,0.10)',
       grid: 'rgba(200,230,255,0.05)', checker: 'rgba(200,230,255,0.02)',
-      silhouette: 'rgba(4,10,18,0.55)', vignette: 'rgba(2,8,16,0.5)',
+      silhouette: 'rgba(4,10,18,0.55)', vignette: 'rgba(2,8,16,0.28)',
       glowMoon: 'rgba(190,225,255,0.6)', glowCastle: 'rgba(140,200,255,0.5)', glowPortal: 'rgba(120,160,255,0.55)',
       portalCore: ['rgba(240,250,255,0.95)', 'rgba(150,210,255,0.85)', 'rgba(70,130,200,0.9)', 'rgba(20,50,90,0.95)'],
       portalAccent: 'rgba(190,225,255,0.9)',
@@ -213,7 +213,7 @@ export const MAPS: Record<MapId, MapDef> = {
     startGoldBonus: 60,
     pathGrid: [[-1, 2], [14, 2], [14, 7], [1, 7], [1, 4], [12, 4], [12, 5], [8, 5]],
     theme: {
-      sky: ['#0e3a3f', '#0a2c33', '#071e26'],
+      sky: ['#1c6a72', '#15555f', '#0f424e'],
       patches: ['rgba(64,180,170,', 'rgba(40,140,150,', 'rgba(220,190,130,', 'rgba(30,110,120,', 'rgba(240,215,160,'],
       detail: 'sand',
       ground1: 'rgba(240,222,170,0.5)', ground2: 'rgba(214,190,140,0.42)',
@@ -226,7 +226,7 @@ export const MAPS: Record<MapId, MapDef> = {
       edgeStones: ['#8a7a5a', '#96866a'],
       centerWear: 'rgba(255,240,200,0.10)',
       grid: 'rgba(220,255,250,0.05)', checker: 'rgba(255,255,255,0.018)',
-      silhouette: 'rgba(4,16,20,0.5)', vignette: 'rgba(2,10,14,0.5)',
+      silhouette: 'rgba(4,16,20,0.5)', vignette: 'rgba(2,10,14,0.28)',
       glowMoon: 'rgba(150,240,230,0.55)', glowCastle: 'rgba(255,210,130,0.5)', glowPortal: 'rgba(90,220,200,0.55)',
       portalCore: ['rgba(230,255,250,0.95)', 'rgba(120,230,210,0.85)', 'rgba(30,140,130,0.9)', 'rgba(8,60,60,0.95)'],
       portalAccent: 'rgba(170,245,230,0.9)',
@@ -876,8 +876,8 @@ interface EnemyDef {
 }
 
 export const ENEMY_DEFS: Record<EnemyType, EnemyDef> = {
-  normal: { hp: 32, speed: 56, reward: 6, damage: 1, radius: 13, armor: 0, shieldFrac: 0, color: '#e8505f', flying: false, camo: false, immunePhysical: false },
-  fast: { hp: 20, speed: 108, reward: 7, damage: 1, radius: 11, armor: 0, shieldFrac: 0, color: '#f89a4c', flying: false, camo: false, immunePhysical: false },
+  normal: { hp: 32, speed: 64, reward: 6, damage: 1, radius: 13, armor: 0, shieldFrac: 0, color: '#e8505f', flying: false, camo: false, immunePhysical: false },
+  fast: { hp: 20, speed: 118, reward: 7, damage: 1, radius: 11, armor: 0, shieldFrac: 0, color: '#f89a4c', flying: false, camo: false, immunePhysical: false },
   tank: { hp: 190, speed: 33, reward: 15, damage: 2, radius: 17, armor: 0, shieldFrac: 0, color: '#a86fe0', flying: false, camo: false, immunePhysical: false },
   armored: { hp: 105, speed: 46, reward: 13, damage: 1, radius: 14, armor: 5, shieldFrac: 0, color: '#9fb4cc', flying: false, camo: false, immunePhysical: false },
   wraith: { hp: 78, speed: 64, reward: 12, damage: 1, radius: 13, armor: 0, shieldFrac: 0.45, color: '#7fe8d8', flying: false, camo: false, immunePhysical: false },
@@ -1333,7 +1333,8 @@ export function waveComposition(
   const diff = DIFFICULTIES[difficulty] ?? DIFFICULTIES.normal;
   const bossWave =
     wave % 5 === 0 || (daily !== null && daily.bossEvery > 0 && wave % daily.bossEvery === 0);
-  const count = 7 + wave + Math.floor(wave / 3) + Math.max(0, wave - TOTAL_WAVES);
+  const count = 7 + wave + Math.floor(wave / 3) + Math.max(0, wave - TOTAL_WAVES)
+    + (wave <= 3 ? 5 - wave : 0); // denser opening waves: constant popping from wave 1
   let list: EnemyType[] = [];
   for (let i = 0; i < count; i++) {
     if (wave >= 4 && i % 6 === 5) list.push('tank');
@@ -2417,14 +2418,14 @@ export function step(state: GameState, dt: number): void {
       const type = state.spawnQueue.shift()!;
       spawnEnemy(state, type);
       state.spawnTimer =
-        type === 'fast' ? 0.38 :
+        type === 'fast' ? 0.34 :
         type === 'boss' ? 1.4 :
         type === 'skyfort' ? 2.6 :
         type === 'dreadnought' ? 2.2 :
         type === 'wraith' ? 0.55 :
         type === 'camo' ? 0.6 :
         type === 'lead' ? 0.95 :
-        type === 'bat' ? 0.45 : 0.74;
+        type === 'bat' ? 0.42 : 0.62;
     }
   }
 

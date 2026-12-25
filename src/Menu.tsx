@@ -169,6 +169,18 @@ export default function Menu({
 
       {tab === 'play' ? (
         <>
+          {/* Big Play CTA in the first screen — selections below update its
+              label; no scrolling through the whole menu to start a run. */}
+          <button
+            className="primary play-btn play-btn-top"
+            disabled={!selMapDef}
+            onClick={() => onPlay(selMap, selDiff, null, selMode)}
+          >
+            ▶ Play — {selMapDef?.name ?? 'Select a map'} · {DIFFICULTIES[selDiff].name}
+            {selMode !== 'none' ? ` · ${CHALLENGE_MODES[selMode].icon} ${CHALLENGE_MODES[selMode].name}` : ''}
+            {' '}· {HERO_DEFS[meta.hero].icon} {HERO_DEFS[meta.hero].name}
+          </button>
+
           {save && saveMap && (
             <section className="menu-card continue-card">
               <div className="menu-card-body">
@@ -639,7 +651,7 @@ export default function Menu({
         </p>
       </details>
 
-      <span className="version-stamp">v2.6-overnight</span>
+      <span className="version-stamp">v2.7-polish</span>
     </main>
   );
 }

@@ -1192,3 +1192,95 @@ button.link {
   .bot-demo-badge { animation: none; }
   .editor-grid rect { transition: none; }
 }
+
+/* --- v2.7 polish: phone-first game + menu ---------------------------------
+   Goal: on a portrait phone the board, Start wave and the whole Build shop
+   fit on one screen with no scrolling; the menu shows a big Play CTA in
+   the first screen. Desktop layout is unchanged. */
+
+.play-btn-top {
+  font-size: 1.22rem; font-weight: 800; min-height: 64px; margin: 2px 0 14px;
+  border-radius: 16px;
+  box-shadow: 0 10px 30px rgba(232, 179, 75, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+@media (max-width: 860px) {
+  /* Game: compact one-row HUD, full-bleed board */
+  .layout { padding: 6px 6px 18px; }
+  .topbar { flex-wrap: nowrap; gap: 6px; margin-bottom: 6px; align-items: center; }
+  .title-block { display: none; }
+  .stats { flex: 1; flex-wrap: nowrap; gap: 5px; min-width: 0; }
+  .stat { padding: 5px 8px; gap: 5px; border-radius: 11px; flex: 1; justify-content: center; }
+  .stat-body small { display: none; }
+  .stat-body strong { font-size: 1.02rem; }
+  .stat-icon { font-size: 1.05rem; }
+  .stat.score { display: none; }
+  .topbar-actions { order: 0; gap: 5px; }
+  .icon-btn { min-height: 38px; padding: 6px 9px; }
+  .help-btn, .numbers-btn { display: none; }
+  .content { gap: 8px; }
+  .board-wrap { padding: 3px; border-radius: 14px; }
+  .board { border-radius: 11px; }
+
+  /* Panel: Start wave, then Build shop, then hero/specials/message.
+     Everything needed to play sits directly under the board. */
+  .panel { padding: 10px; gap: 8px; border-radius: 14px; }
+  .controls { order: 1; }
+  .controls .primary { font-size: 1.08rem; font-weight: 800; min-height: 54px; }
+  .controls button { min-height: 54px; }
+  .undo-btn, .call-early, .wave-preview { order: 2; }
+  .panel > .selected { order: 3; }
+  .build-h { order: 4; }
+  .tower-cards { order: 5; gap: 7px; }
+  .hint { order: 6; }
+  .hero-h { order: 7; }
+  .hero-place, .hero-panel { order: 8; }
+  .specials-h { order: 9; }
+  .specials { order: 10; }
+  .message { order: 11; font-size: 0.88rem; padding: 7px 10px; }
+  .panel .help { order: 12; }
+  .panel-h { font-size: 0.74rem; margin-top: 0; }
+
+  /* Chunky shop cards: big icon, name, cost — thumb-sized targets */
+  .tower-card { padding: 9px 4px 8px; row-gap: 4px; border-radius: 13px; min-height: 92px; }
+  .tower-svg { width: 44px; height: 44px; }
+  .tower-name { font-size: 0.82rem; }
+  .tower-cost { font-size: 0.88rem; padding: 3px 10px; }
+  .special { min-height: 60px; }
+  .hero-place { min-height: 52px; font-size: 1rem; font-weight: 700; }
+
+  /* Menu: compact cards so maps/difficulty/hero fit in ~2 screens */
+  .menu-header { margin-bottom: 8px; }
+  .menu-header h1 { font-size: 1.7rem; }
+  .menu-tabs { margin-bottom: 10px; }
+  .menu-card { padding: 12px; }
+  .menu-utility-row { flex-direction: row; margin: 10px 0 2px; }
+  .menu-utility-btn { min-height: 46px; }
+  .map-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .map-card { flex-direction: column; align-items: stretch; padding: 9px; gap: 5px; }
+  .map-preview { width: 100%; }
+  .map-name { font-size: 0.95rem; }
+  .map-blurb {
+    font-size: 0.76rem; line-height: 1.3;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .map-medals { font-size: 0.72rem; }
+  .diff-row { grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .diff-pill small { display: none; }
+  .mode-row { grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .mode-pill small { display: none; }
+  .hero-select-row { gap: 7px; }
+  .menu-section-title { margin: 16px 0 8px; }
+}
+@media (max-width: 860px) {
+  .stat-body strong { white-space: nowrap; font-size: 0.96rem; }
+  .stat { padding: 5px 6px; }
+}
+@media (max-width: 860px) {
+  /* Combo chip floats over the board corner instead of squeezing the HUD */
+  .topbar { position: relative; }
+  .stat.combo {
+    position: absolute; top: 50px; right: 6px; z-index: 6; flex: none;
+    background: linear-gradient(180deg, rgba(80, 44, 16, 0.92), rgba(46, 24, 10, 0.92));
+  }
+}

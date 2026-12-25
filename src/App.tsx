@@ -1443,11 +1443,11 @@ export default function App() {
         </div>
         <div className="topbar-actions">
           <button className="icon-btn" onClick={goMenu} aria-label="Back to menu" title="Menu (progress autosaves)">☰</button>
-          <button className="icon-btn" onClick={() => setShowHelp((v) => !v)} aria-label="Keyboard shortcuts help"
+          <button className="icon-btn help-btn" onClick={() => setShowHelp((v) => !v)} aria-label="Keyboard shortcuts help"
             title="Keyboard shortcuts (?)" aria-pressed={showHelp}>?</button>
           <button className="icon-btn" onClick={toggleMute} aria-label={muted ? 'Unmute sound' : 'Mute sound'}
             title={muted ? 'Unmute (M)' : 'Mute (M)'}>{muted ? '🔇' : '🔊'}</button>
-          <button className={`icon-btn${showFloaters ? '' : ' off'}`} onClick={toggleFloaters}
+          <button className={`icon-btn numbers-btn${showFloaters ? '' : ' off'}`} onClick={toggleFloaters}
             aria-label={showFloaters ? 'Hide damage numbers' : 'Show damage numbers'}
             title="Toggle damage numbers" aria-pressed={showFloaters}>🔢</button>
         </div>
@@ -1620,7 +1620,7 @@ export default function App() {
             </div>
           )}
           <p className="message" role="status"><span className="message-icon" aria-hidden="true">✦</span> {paused && !gameDone ? 'Paused. ' : ''}{hud.message}</p>
-          <h2>Specials</h2>
+          <h2 className="panel-h specials-h">Specials</h2>
           <div className="specials">
             {SPECIAL_ORDER.map((id) => {
               const def = SPECIAL_DEFS[id];
@@ -1659,7 +1659,7 @@ export default function App() {
               </div>
             </>
           )}
-          <h2>Hero</h2>
+          <h2 className="panel-h hero-h">Hero</h2>
           {!heroHud ? (
             <button className="hero-place" disabled={gameDone}
               onClick={() => armHero(heroMode === 'place' ? null : 'place')}>
@@ -1711,7 +1711,7 @@ export default function App() {
               <button className="link" onClick={() => armHero(null)}>Cancel</button>
             </p>
           )}
-          <h2>Build</h2>
+          <h2 className="panel-h build-h">Build</h2>
           <div className="tower-cards">
             {TOWER_ORDER.map((type, i) => {
               const def = TOWER_DEFS[type];
@@ -1905,7 +1905,7 @@ export default function App() {
       <div className="toast-stack" aria-live="polite">
         {toasts.map((t) => <div key={t.id} className="toast">{t.text}</div>)}
       </div>
-      <span className="version-stamp">v2.6-overnight</span>
+      <span className="version-stamp">v2.7-polish</span>
     </main>
   );
 }

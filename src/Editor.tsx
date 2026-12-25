@@ -290,7 +290,7 @@ export default function Editor({ onBack, onSaved, pushToast }: EditorProps) {
         </div>
       </div>
 
-      <span className="version-stamp">v2.6-overnight</span>
+      <span className="version-stamp">v2.7-polish</span>
     </main>
   );
 }

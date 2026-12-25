@@ -407,11 +407,11 @@ export class VisualFx {
         const color = ENEMY_DEFS[prev.type].color;
         const big = prev.type === 'boss' || prev.type === 'tank' || prev.type === 'lead'
           || prev.type === 'skyfort' || prev.type === 'dreadnought';
-        this.burst(prev.x, prev.y, color, big ? 22 : 10, big ? 110 : 75, 'shard', big ? 4 : 2.8, 0.55);
-        this.burst(prev.x, prev.y, color, big ? 26 : 10, 70, 'soul', 3.4, 0.9);
-        this.coinFly(prev.x, prev.y - 4, big ? 7 : 3);
-        this.shock(prev.x, prev.y, big ? 84 : 36, color, big ? 4.5 : 3, big ? 0.65 : 0.4);
-        this.shock(prev.x, prev.y, big ? 52 : 22, '#ffffff', 2, 0.25);
+        this.burst(prev.x, prev.y, color, big ? 30 : 17, big ? 130 : 95, 'shard', big ? 5 : 3.8, 0.55);
+        this.burst(prev.x, prev.y, color, big ? 30 : 13, 80, 'soul', 4, 0.9);
+        this.coinFly(prev.x, prev.y - 4, big ? 8 : 4);
+        this.shock(prev.x, prev.y, big ? 100 : 54, color, big ? 5.5 : 4, big ? 0.65 : 0.42);
+        this.shock(prev.x, prev.y, big ? 62 : 34, '#ffffff', 2.6, 0.25);
         if (prev.type === 'boss' || prev.type === 'skyfort' || prev.type === 'dreadnought') {
           this.shock(prev.x, prev.y, 118, '#ffd97a', 2.5, 0.9);
         }
@@ -2433,9 +2433,11 @@ function drawHero(ctx: Ctx, h: Hero, vis: TowerVis | undefined, time: number, re
     ctx.globalAlpha = 1;
   }
   ctx.restore();
-  // Body (skin-tinted), painted at the hero's position.
+  // Body (skin-tinted), painted at the hero's position. Scaled up so the
+  // hero reads as a character, not a speck, on a phone.
   ctx.save();
   ctx.translate(h.x, h.y);
+  ctx.scale(1.4, 1.4);
   drawTinted(ctx, skin, (c) => drawHeroBody(c, h, vis, time, reduced));
   ctx.restore();
   if (h.kind === 'hoot') {
@@ -2568,8 +2570,12 @@ function drawTower(
     ctx.setLineDash([]);
     glow(ctx, 0, 0, range, 'rgba(95,199,232,0.35)', 0.1);
   }
+  // Chunky tower body (visual only): readable at phone board scale.
+  ctx.save();
+  ctx.scale(1.3, 1.3);
   drawTinted(ctx, skin, (c) => drawTowerBody(c, t, vis, time, reduced));
   if (spec) drawSpecBadge(ctx, t.type, spec);
+  ctx.restore();
   if (paragon) {
     // Golden trim: a small crown star floating above the tower.
     const bob = reduced ? 0 : Math.sin(time * 2.2) * 1.6;
@@ -3343,7 +3349,9 @@ function drawCbIcon(ctx: Ctx, type: EnemyType, x: number, y: number) {
 }
 
 function drawEnemy(ctx: Ctx, e: Enemy, vis: EnemyVis | undefined, g: GameState, time: number, reduced: boolean, reduceFlashes: boolean, colorblind: boolean) {
-  const r = e.radius;
+  // Visual scale only (hitboxes unchanged): chunky, readable foes on a phone,
+  // where the 768-wide board is squeezed into ~400 CSS px.
+  const r = e.radius * 1.45;
   const def = ENEMY_DEFS[e.type];
   // Sky bats (and the huge Skyfort) are drawn higher, with a ground shadow.
   const fly = def.flying ? (e.type === 'skyfort' ? 42 : 26) : 0;
@@ -3381,11 +3389,11 @@ function drawEnemy(ctx: Ctx, e: Enemy, vis: EnemyVis | undefined, g: GameState, 
     ctx.fill();
   }
   if (def.camo) ctx.globalAlpha = 0.55; // camo shades are semi-transparent
-  drawEnemyBody(ctx, e, time, reduced);
+  drawEnemyBody(ctx, { ...e, radius: r }, time, reduced);
   ctx.globalAlpha = 1;
   // Hit flash (skipped in reduce-flashes mode).
   if (vis && vis.flash > 0.03 && !reduceFlashes) {
-    ctx.globalAlpha = vis.flash * 0.6;
+    ctx.globalAlpha = vis.flash * 0.78;
     ctx.fillStyle = '#ffffff';
     circle(ctx, 0, 0, r * 1.02);
     ctx.fill();
@@ -3796,30 +3804,30 @@ function drawFx(ctx: Ctx, g: GameState, fx: VisualFx, showFloaters: boolean) {
       ctx.translate(f.x, f.y);
       ctx.scale(pop, pop);
       ctx.globalAlpha = t < 0.65 ? 1 : 1 - (t - 0.65) / 0.35;
-      ctx.font = '800 14px ui-sans-serif, system-ui, sans-serif';
+      ctx.font = '800 19px ui-sans-serif, system-ui, sans-serif';
       const isGold = f.text.startsWith('+');
       const textW = ctx.measureText(f.text).width;
       if (isGold) {
-        const cx = -textW / 2 - 9;
+        const cx = -textW / 2 - 12;
         const cg = ctx.createRadialGradient(cx - 1.5, -1.5, 0.5, cx, 0, 6);
         cg.addColorStop(0, '#ffeeb0');
         cg.addColorStop(1, '#d99a2b');
         ctx.fillStyle = cg;
-        circle(ctx, cx, 0, 5.6);
+        circle(ctx, cx, 0, 7.6);
         ctx.fill();
         ctx.strokeStyle = 'rgba(120,76,10,0.9)';
         ctx.lineWidth = 1.1;
         ctx.stroke();
         ctx.fillStyle = '#8a5f10';
-        ctx.font = '800 8px ui-sans-serif, system-ui, sans-serif';
+        ctx.font = '800 10px ui-sans-serif, system-ui, sans-serif';
         ctx.fillText('G', cx, 0.5);
-        ctx.font = '800 14px ui-sans-serif, system-ui, sans-serif';
+        ctx.font = '800 19px ui-sans-serif, system-ui, sans-serif';
       }
-      ctx.lineWidth = 3.4;
+      ctx.lineWidth = 4.6;
       ctx.strokeStyle = 'rgba(8,10,16,0.85)';
-      ctx.strokeText(f.text, isGold ? 5 : 0, 0);
+      ctx.strokeText(f.text, isGold ? 7 : 0, 0);
       ctx.fillStyle = f.color;
-      ctx.fillText(f.text, isGold ? 5 : 0, 0);
+      ctx.fillText(f.text, isGold ? 7 : 0, 0);
       ctx.restore();
     }
   }
