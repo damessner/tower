@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Tower castle icon (maskable)">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a2340"/>
+      <stop offset="1" stop-color="#080b12"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff6dd"/>
+      <stop offset="0.55" stop-color="#f2c14e"/>
+      <stop offset="1" stop-color="#b57f1e"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <g transform="translate(256 256) scale(0.78) translate(-256 -256)">
+    <circle cx="80" cy="84" r="4" fill="#f4f1e8" opacity="0.8"/>
+    <circle cx="152" cy="52" r="3" fill="#f4f1e8" opacity="0.6"/>
+    <circle cx="452" cy="66" r="4" fill="#f4f1e8" opacity="0.8"/>
+    <circle cx="472" cy="170" r="3" fill="#f4f1e8" opacity="0.6"/>
+    <circle cx="56" cy="196" r="3" fill="#f4f1e8" opacity="0.6"/>
+    <circle cx="402" cy="112" r="34" fill="#ffe9a0" opacity="0.95"/>
+    <circle cx="390" cy="102" r="8" fill="#f2c14e" opacity="0.5"/>
+    <circle cx="412" cy="124" r="5" fill="#f2c14e" opacity="0.5"/>
+    <ellipse cx="256" cy="432" rx="204" ry="26" fill="#101828"/>
+    <g stroke="#141d33" stroke-width="6" stroke-linejoin="round">
+      <rect x="110" y="220" width="76" height="192" fill="#2c3a5c"/>
+      <rect x="110" y="196" width="22" height="26" fill="#2c3a5c"/>
+      <rect x="137" y="196" width="22" height="26" fill="#2c3a5c"/>
+      <rect x="164" y="196" width="22" height="26" fill="#2c3a5c"/>
+      <rect x="326" y="220" width="76" height="192" fill="#2c3a5c"/>
+      <rect x="326" y="196" width="22" height="26" fill="#2c3a5c"/>
+      <rect x="353" y="196" width="22" height="26" fill="#2c3a5c"/>
+      <rect x="380" y="196" width="22" height="26" fill="#2c3a5c"/>
+      <rect x="186" y="300" width="140" height="112" fill="#33436a"/>
+      <rect x="186" y="276" width="26" height="26" fill="#33436a"/>
+      <rect x="224" y="276" width="26" height="26" fill="#33436a"/>
+      <rect x="262" y="276" width="26" height="26" fill="#33436a"/>
+      <rect x="300" y="276" width="26" height="26" fill="#33436a"/>
+      <rect x="216" y="150" width="80" height="262" fill="#3a4a6e"/>
+      <rect x="216" y="126" width="22" height="26" fill="#3a4a6e"/>
+      <rect x="245" y="126" width="22" height="26" fill="#3a4a6e"/>
+      <rect x="274" y="126" width="22" height="26" fill="#3a4a6e"/>
+    </g>
+    <rect x="137" y="258" width="22" height="32" rx="11" fill="url(#gold)"/>
+    <rect x="353" y="258" width="22" height="32" rx="11" fill="url(#gold)"/>
+    <rect x="245" y="192" width="22" height="32" rx="11" fill="url(#gold)"/>
+    <path d="M236 412 v-50 a20 20 0 0 1 40 0 v50 z" fill="#080b12" stroke="url(#gold)" stroke-width="5"/>
+    <line x1="256" y1="126" x2="256" y2="84" stroke="#8a94a8" stroke-width="6" stroke-linecap="round"/>
+    <polygon points="256,84 308,97 256,110" fill="#d84a5a" stroke="#8a2434" stroke-width="3" stroke-linejoin="round"/>
+  </g>
+</svg>

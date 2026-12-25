@@ -4,14 +4,28 @@
 // balance and simulation are untouched.
 
 import {
-  COLS, ENEMY_DEFS, HEIGHT, METEOR_RADIUS, ROWS, SPEC_DEFS, TILE, TOWER_DEFS, WAYPOINTS, WIDTH,
-  canPlace, isPathCell, towerStats,
-  type Enemy, type GameState, type Projectile, type SpecId, type Tower, type TowerType,
+  COLS, ENEMY_DEFS, HEIGHT, HERO_MOVE_COST, MAPS, METEOR_RADIUS, ROWS, SPEC_DEFS, TILE, TOWER_DEFS, TOTAL_WAVES, WIDTH,
+  bardBuffsFor, canPlace, effectiveTowerStats, getMap, heroDef, heroRange, pathCellsFor, towerCost, towerStats, waypointsFor,
+  type DecorPalette, type Enemy, type EnemyType, type GameState, type Hero, type HeroId, type MapDef, type MapTheme,
+  type Projectile, type SpecId, type Tower, type TowerType,
 } from './game';
+import { SKIN_DEFS, type SkinId } from './skins';
 
 export interface HoverCell { col: number; row: number; inside: boolean }
 
 type Ctx = CanvasRenderingContext2D;
+
+// --- Adaptive quality -----------------------------------------------------------
+// The UI layer measures frame time and calls setRenderQuality(1 | 0.5 | 0.25).
+// Low quality skips soft shadows, thins ambient particles and caps visual
+// sparks so slow phones stay smooth. Purely visual — never touches game.ts.
+let renderQuality = 1;
+export function setRenderQuality(q: number): void {
+  renderQuality = Math.max(0.25, Math.min(1, q));
+}
+export function getRenderQuality(): number {
+  return renderQuality;
+}
 
 const TAU = Math.PI * 2;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -79,6 +93,7 @@ function cachedGradient(key: string, make: () => CanvasGradient): CanvasGradient
 }
 
 function softShadow(ctx: Ctx, x: number, y: number, rx: number, ry: number, alpha = 0.38) {
+  if (renderQuality < 0.5) return; // adaptive quality: skip shadows when slow
   const g = cachedGradient('shadow', () => {
     const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
     grad.addColorStop(0, 'rgba(0,0,0,1)');
@@ -95,6 +110,7 @@ function softShadow(ctx: Ctx, x: number, y: number, rx: number, ry: number, alph
   ctx.restore();
 }
 function glow(ctx: Ctx, x: number, y: number, r: number, color: string, alpha: number) {
+  if (renderQuality < 0.34) return; // adaptive quality: skip glows at the lowest tier
   const g = cachedGradient(`glow:${color}`, () => {
     const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
     grad.addColorStop(0, color);
@@ -111,53 +127,62 @@ function glow(ctx: Ctx, x: number, y: number, r: number, color: string, alpha: n
   ctx.restore();
 }
 
-// --- Path geometry ----------------------------------------------------------
+// --- Path geometry (per map, cached) ----------------------------------------
 
 interface Seg { x1: number; y1: number; x2: number; y2: number; len: number; angle: number; start: number }
-const SEGMENTS: Seg[] = (() => {
-  const segs: Seg[] = [];
-  let acc = 0;
-  for (let i = 0; i < WAYPOINTS.length - 1; i++) {
-    const a = WAYPOINTS[i];
-    const b = WAYPOINTS[i + 1];
-    const len = Math.hypot(b.x - a.x, b.y - a.y);
-    segs.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, len, angle: Math.atan2(b.y - a.y, b.x - a.x), start: acc });
-    acc += len;
-  }
-  return segs;
-})();
-const PATH_LENGTH = SEGMENTS.reduce((s, seg) => s + seg.len, 0);
+interface PathGeom { segs: Seg[]; length: number; wps: Array<{ x: number; y: number }> }
 
-function pointAlongPath(d: number): { x: number; y: number; angle: number } {
-  const dist = clamp(d, 0, PATH_LENGTH - 0.001);
-  for (const seg of SEGMENTS) {
+const geomCache = new Map<string, PathGeom>();
+function geomFor(mapId: string): PathGeom {
+  let geom = geomCache.get(mapId);
+  if (!geom) {
+    const wps = waypointsFor(mapId);
+    const segs: Seg[] = [];
+    let acc = 0;
+    for (let i = 0; i < wps.length - 1; i++) {
+      const a = wps[i];
+      const b = wps[i + 1];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      segs.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, len, angle: Math.atan2(b.y - a.y, b.x - a.x), start: acc });
+      acc += len;
+    }
+    geom = { segs, length: acc, wps };
+    geomCache.set(mapId, geom);
+  }
+  return geom;
+}
+
+function pointAlongPath(geom: PathGeom, d: number): { x: number; y: number; angle: number } {
+  const dist = clamp(d, 0, geom.length - 0.001);
+  for (const seg of geom.segs) {
     if (dist <= seg.start + seg.len) {
       const t = (dist - seg.start) / seg.len;
       return { x: lerp(seg.x1, seg.x2, t), y: lerp(seg.y1, seg.y2, t), angle: seg.angle };
     }
   }
-  const last = SEGMENTS[SEGMENTS.length - 1];
+  const last = geom.segs[geom.segs.length - 1];
   return { x: last.x2, y: last.y2, angle: last.angle };
 }
 
-function tracePath(ctx: Ctx, offsetY = 0) {
+function tracePath(ctx: Ctx, geom: PathGeom, offsetY = 0) {
   ctx.beginPath();
-  ctx.moveTo(WAYPOINTS[0].x, WAYPOINTS[0].y + offsetY);
-  for (const wp of WAYPOINTS.slice(1)) ctx.lineTo(wp.x, wp.y + offsetY);
+  ctx.moveTo(geom.wps[0].x, geom.wps[0].y + offsetY);
+  for (const wp of geom.wps.slice(1)) ctx.lineTo(wp.x, wp.y + offsetY);
 }
 
 // --- Visual effects state ---------------------------------------------------
 
-type SparkShape = 'spark' | 'smoke' | 'soul' | 'shard' | 'coin';
+type SparkShape = 'spark' | 'smoke' | 'soul' | 'shard' | 'coin' | 'confetti';
 interface Spark {
   x: number; y: number; vx: number; vy: number;
   life: number; maxLife: number; size: number; color: string;
   shape: SparkShape; rot: number; vr: number;
+  hx?: number; hy?: number; // homing target (coins flying to the HUD)
 }
 interface Shock { x: number; y: number; life: number; maxLife: number; maxR: number; color: string; width: number }
-interface EnemyVis { x: number; y: number; hp: number; angle: number; flash: number; type: Enemy['type']; radius: number }
-interface TowerVis { cooldown: number; recoil: number; muzzle: number; angle: number }
-interface ProjVis { x: number; y: number; type: TowerType; trail: Array<{ x: number; y: number }>; emit: number }
+interface EnemyVis { x: number; y: number; hp: number; angle: number; flash: number; type: Enemy['type']; radius: number; smokeTimer: number }
+interface TowerVis { cooldown: number; recoil: number; muzzle: number; angle: number; spawn: number; sparkle: number }
+interface ProjVis { x: number; y: number; type: TowerType | 'hero'; heroKind?: HeroId; trail: Array<{ x: number; y: number }>; emit: number }
 
 const MAX_SPARKS = 240;
 
@@ -169,11 +194,13 @@ export class VisualFx {
   projVis = new Map<Projectile, ProjVis>();
 
   private addSpark(s: Spark) {
-    if (this.sparks.length >= MAX_SPARKS) this.sparks.splice(0, this.sparks.length - MAX_SPARKS + 1);
+    const cap = Math.max(48, Math.round(MAX_SPARKS * renderQuality));
+    if (this.sparks.length >= cap) this.sparks.splice(0, this.sparks.length - cap + 1);
     this.sparks.push(s);
   }
 
   burst(x: number, y: number, color: string, n: number, speed: number, shape: SparkShape = 'spark', size = 2.6, life = 0.55) {
+    n = Math.round(n * renderQuality); // adaptive quality: fewer sparks when slow
     for (let i = 0; i < n; i++) {
       const a = Math.random() * TAU;
       const v = speed * (0.25 + Math.random() * 0.85);
@@ -192,6 +219,50 @@ export class VisualFx {
     if (this.shocks.length > 24) this.shocks.shift();
   }
 
+  /** Leak impact at the castle gate (called by the UI on the leak event). */
+  leakAt(x: number, y: number) {
+    this.shock(x, y, 44, '#ff7a8a', 4, 0.55);
+    this.burst(x, y, '#ff7a8a', 12, 85, 'spark', 2.8, 0.5);
+  }
+
+  /** Gold coins that arc toward the top-right HUD corner and fade there. */
+  coinFly(x: number, y: number, n: number) {
+    for (let i = 0; i < n; i++) {
+      this.addSpark({
+        x: x + (Math.random() - 0.5) * 14, y: y + (Math.random() - 0.5) * 10,
+        vx: (Math.random() - 0.3) * 60, vy: -40 - Math.random() * 50,
+        life: 0, maxLife: 0.7 + Math.random() * 0.35,
+        size: 2.2 + Math.random() * 1.6, color: '#ffd97a', shape: 'coin',
+        rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 12,
+        hx: WIDTH - 26, hy: -18,
+      });
+    }
+  }
+
+  /** Victory confetti: colored flakes drifting down from the top. */
+  confetti(n: number) {
+    const colors = ['#ffd97a', '#ff8a96', '#8fd8ff', '#9fe05e', '#cdb0ff', '#ffffff', '#ffb35e'];
+    for (let i = 0; i < n; i++) {
+      this.addSpark({
+        x: Math.random() * WIDTH, y: -10 - Math.random() * 80,
+        vx: (Math.random() - 0.5) * 30, vy: 40 + Math.random() * 60,
+        life: 0, maxLife: 2.6 + Math.random() * 1.8,
+        size: 2.4 + Math.random() * 2.2,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        shape: 'confetti', rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 9,
+      });
+    }
+  }
+
+  /** A firework burst high in the sky (victory celebrations). */
+  firework(x: number, y: number) {
+    const colors = ['#ffd97a', '#ff8a96', '#8fd8ff', '#9fe05e', '#cdb0ff', '#ffb35e'];
+    const color = colors[Math.floor(Math.random() * colors.length)];
+    this.burst(x, y, color, 26, 150, 'spark', 2.8, 0.9);
+    this.burst(x, y, '#ffffff', 8, 90, 'spark', 2, 0.5);
+    this.shock(x, y, 46, color, 2.5, 0.5);
+  }
+
   /** Advance visual-only state. dt is game-scaled seconds (0 while paused). */
   update(g: GameState, dt: number) {
     if (dt <= 0) return;
@@ -202,7 +273,7 @@ export class VisualFx {
       seenTowers.add(t.id);
       let vis = this.towerVis.get(t.id);
       if (!vis) {
-        vis = { cooldown: t.cooldown, recoil: 0, muzzle: 0, angle: t.angle };
+        vis = { cooldown: t.cooldown, recoil: 0, muzzle: 0, angle: t.angle, spawn: 1, sparkle: 1.2 };
         this.towerVis.set(t.id, vis);
         this.shock(t.x, t.y, 30, TOWER_DEFS[t.type].color, 2.5, 0.5);
       }
@@ -235,6 +306,42 @@ export class VisualFx {
       vis.angle += diff * Math.min(1, dt * 14);
       vis.recoil *= Math.exp(-dt * 9);
       vis.muzzle *= Math.exp(-dt * 16);
+      vis.spawn = Math.max(0, vis.spawn - dt * 3);
+      // Sunbloom Farms idle-sparkle coins around the flower head.
+      if (t.type === 'farm') {
+        vis.sparkle -= dt;
+        if (vis.sparkle <= 0) {
+          vis.sparkle = 2.2 + Math.random() * 2.5;
+          this.burst(t.x + (Math.random() - 0.5) * 18, t.y - 20, '#ffd97a', 2, 26, 'coin', 2.2, 0.9);
+        }
+      }
+    }
+    // Hero: same treatment (aim smoothing, recoil, muzzle burst in hero color).
+    const hero = g.hero;
+    if (hero) {
+      const hdef = heroDef(hero.kind);
+      seenTowers.add(hero.id);
+      let vis = this.towerVis.get(hero.id);
+      if (!vis) {
+        vis = { cooldown: hero.cooldown, recoil: 0, muzzle: 0, angle: hero.angle, spawn: 1, sparkle: 0 };
+        this.towerVis.set(hero.id, vis);
+        this.shock(hero.x, hero.y, 34, hdef.color, 3, 0.55);
+      }
+      if (hero.cooldown > vis.cooldown + 0.02) {
+        vis.recoil = 1;
+        vis.muzzle = 1;
+        const tipX = hero.x + Math.cos(hero.angle) * 18;
+        const tipY = hero.y + Math.sin(hero.angle) * 18;
+        this.burst(tipX, tipY, hdef.color, 5, 70, 'spark', 2.4, 0.3);
+      }
+      vis.cooldown = hero.cooldown;
+      let hdiff = hero.angle - vis.angle;
+      while (hdiff > Math.PI) hdiff -= TAU;
+      while (hdiff < -Math.PI) hdiff += TAU;
+      vis.angle += hdiff * Math.min(1, dt * 14);
+      vis.recoil *= Math.exp(-dt * 9);
+      vis.muzzle *= Math.exp(-dt * 16);
+      vis.spawn = Math.max(0, vis.spawn - dt * 3);
     }
     for (const id of [...this.towerVis.keys()]) if (!seenTowers.has(id)) this.towerVis.delete(id);
 
@@ -253,24 +360,61 @@ export class VisualFx {
         }
         prev.x = e.x; prev.y = e.y; prev.hp = e.hp;
         prev.flash *= Math.exp(-dt * 10);
+        // Blimp-class damage smoke: thickens as hp drops (two stages).
+        if (e.type === 'skyfort' || e.type === 'dreadnought') {
+          const frac = e.maxHp > 0 ? e.hp / e.maxHp : 1;
+          if (frac < 0.67) {
+            prev.smokeTimer -= dt;
+            if (prev.smokeTimer <= 0) {
+              const critical = frac < 0.34;
+              prev.smokeTimer = critical ? 0.1 : 0.3;
+              this.addSpark({
+                x: e.x + (Math.random() - 0.5) * e.radius * 1.2,
+                y: e.y - e.radius * 0.5,
+                vx: (Math.random() - 0.5) * 12, vy: -16 - Math.random() * 16,
+                life: 0, maxLife: 0.8 + Math.random() * 0.5,
+                size: 3.5 + Math.random() * 3,
+                color: critical ? 'rgba(96,88,84,0.85)' : 'rgba(168,174,186,0.7)',
+                shape: 'smoke', rot: 0, vr: 0,
+              });
+              if (critical && Math.random() < 0.6) {
+                this.addSpark({
+                  x: e.x + (Math.random() - 0.5) * e.radius, y: e.y - e.radius * 0.3,
+                  vx: (Math.random() - 0.5) * 20, vy: -30 - Math.random() * 20,
+                  life: 0, maxLife: 0.3 + Math.random() * 0.25,
+                  size: 2 + Math.random() * 1.6, color: '#ffb35e',
+                  shape: 'spark', rot: 0, vr: 0,
+                });
+              }
+            }
+          }
+        }
       } else {
-        this.enemyVis.set(e.id, { x: e.x, y: e.y, hp: e.hp, angle: 0, flash: 0, type: e.type, radius: e.radius });
+        this.enemyVis.set(e.id, { x: e.x, y: e.y, hp: e.hp, angle: 0, flash: 0, type: e.type, radius: e.radius, smokeTimer: 0 });
       }
     }
+    // Leaks are drawn via leakAt() from the leak game event; here we only
+    // skip the death burst for enemies removed right at the castle gate.
+    const castle = g.waypoints[g.waypoints.length - 1];
+    const gateX = Math.min(castle.x, WIDTH - 14);
     for (const [id, prev] of [...this.enemyVis.entries()]) {
       if (seenEnemies.has(id)) continue;
       this.enemyVis.delete(id);
-      if (prev.x > WIDTH - 72) {
-        // Leaked through the gate.
-        this.shock(WIDTH - 18, prev.y, 44, '#ff7a8a', 4, 0.55);
-        this.burst(WIDTH - 20, prev.y, '#ff7a8a', 12, 85, 'spark', 2.8, 0.5);
-      } else if (prev.x > -10) {
-        // Died on the field: soul wisps + coin glints + a soft ring.
+      if (Math.hypot(prev.x - gateX, prev.y - castle.y) < 56) continue; // leaked
+      if (prev.x > -10) {
+        // Died on the field: colorful pop burst — ring + shards in the enemy
+        // color (bigger for tanky foes), soul wisps, and coins that fly to the HUD.
         const color = ENEMY_DEFS[prev.type].color;
-        this.burst(prev.x, prev.y, color, prev.type === 'boss' ? 26 : 10, 70, 'soul', 3.4, 0.9);
-        this.burst(prev.x, prev.y - 4, '#ffd97a', prev.type === 'boss' ? 16 : 6, 65, 'coin', 2.6, 0.7);
-        this.shock(prev.x, prev.y, prev.type === 'boss' ? 78 : 34, color, 3, prev.type === 'boss' ? 0.7 : 0.4);
-        if (prev.type === 'boss') this.shock(prev.x, prev.y, 118, '#ffd97a', 2.5, 0.9);
+        const big = prev.type === 'boss' || prev.type === 'tank' || prev.type === 'lead'
+          || prev.type === 'skyfort' || prev.type === 'dreadnought';
+        this.burst(prev.x, prev.y, color, big ? 22 : 10, big ? 110 : 75, 'shard', big ? 4 : 2.8, 0.55);
+        this.burst(prev.x, prev.y, color, big ? 26 : 10, 70, 'soul', 3.4, 0.9);
+        this.coinFly(prev.x, prev.y - 4, big ? 7 : 3);
+        this.shock(prev.x, prev.y, big ? 84 : 36, color, big ? 4.5 : 3, big ? 0.65 : 0.4);
+        this.shock(prev.x, prev.y, big ? 52 : 22, '#ffffff', 2, 0.25);
+        if (prev.type === 'boss' || prev.type === 'skyfort' || prev.type === 'dreadnought') {
+          this.shock(prev.x, prev.y, 118, '#ffd97a', 2.5, 0.9);
+        }
       }
     }
 
@@ -280,7 +424,7 @@ export class VisualFx {
       seenProj.add(p);
       let vis = this.projVis.get(p);
       if (!vis) {
-        vis = { x: p.x, y: p.y, type: p.type, trail: [{ x: p.x, y: p.y }], emit: 0 };
+        vis = { x: p.x, y: p.y, type: p.type, heroKind: p.heroKind, trail: [{ x: p.x, y: p.y }], emit: 0 };
         this.projVis.set(p, vis);
       }
       vis.x = p.x; vis.y = p.y;
@@ -312,6 +456,15 @@ export class VisualFx {
             life: 0, maxLife: 0.45, size: 1.9, color: '#bdf0ff', shape: 'shard',
             rot: Math.random() * TAU, vr: 6,
           });
+        } else if (p.type === 'hero') {
+          vis.emit = 0.03;
+          const hc = p.heroKind === 'hoot' ? '#cdb0ff' : '#ffb35e';
+          const hc2 = p.heroKind === 'hoot' ? '#8f6ee8' : '#ff7a5e';
+          this.addSpark({
+            x: p.x, y: p.y, vx: (Math.random() - 0.5) * 30, vy: (Math.random() - 0.5) * 30 - 14,
+            life: 0, maxLife: 0.4, size: 2.4, color: Math.random() < 0.5 ? hc : hc2,
+            shape: 'spark', rot: 0, vr: 0,
+          });
         }
       }
     }
@@ -336,6 +489,12 @@ export class VisualFx {
       } else if (vis.type === 'frost') {
         this.shock(vis.x, vis.y, 26, '#8fe3ff', 2.5, 0.38);
         this.burst(vis.x, vis.y, '#bdf0ff', 8, 70, 'shard', 2.6, 0.5);
+      } else if (vis.type === 'hero') {
+        const hc = vis.heroKind === 'hoot' ? '#b78cff' : '#ffb35e';
+        const hc2 = vis.heroKind === 'hoot' ? '#6a3ec9' : '#ff7a5e';
+        this.shock(vis.x, vis.y, 30, hc, 3, 0.35);
+        this.burst(vis.x, vis.y, hc, 10, 95, 'spark', 2.8, 0.45);
+        this.burst(vis.x, vis.y, hc2, 5, 55, 'spark', 2.2, 0.35);
       } else {
         this.burst(vis.x, vis.y, '#ffe9b0', 4, 62, 'spark', 2, 0.3);
       }
@@ -351,7 +510,19 @@ export class VisualFx {
       s.vx *= Math.pow(drag, dt * 60);
       s.vy *= Math.pow(drag, dt * 60);
       if (s.shape === 'soul') s.vy -= 34 * dt;
-      if (s.shape === 'coin') s.vy += 130 * dt;
+      if (s.shape === 'confetti') {
+        s.vy += 24 * dt; // gentle gravity
+        s.vx += Math.sin(s.life * 5 + s.rot) * 26 * dt; // flutter sway
+      }
+      if (s.shape === 'coin') {
+        if (s.hx !== undefined && s.hy !== undefined) {
+          // Home toward the HUD corner so kill gold visibly flies to the counter.
+          s.vx += (s.hx - s.x) * 5.5 * dt;
+          s.vy += (s.hy - s.y) * 5.5 * dt;
+        } else {
+          s.vy += 130 * dt;
+        }
+      }
       if (s.shape === 'smoke') s.vy -= 16 * dt;
     }
     this.sparks = this.sparks.filter((s) => s.life < s.maxLife);
@@ -360,15 +531,11 @@ export class VisualFx {
   }
 }
 
-// --- Terrain (pre-rendered once to an offscreen canvas) ---------------------
+// --- Terrain (pre-rendered once per map to an offscreen canvas) --------------
 
-const TORCHES: Array<[number, number]> = [
-  [30, 44], [618, 44], [678, 186], [90, 246], [150, 330], [714, 330],
-];
-
-function drawTree(ctx: Ctx, x: number, y: number, s: number, seed: number) {
+function drawTree(ctx: Ctx, x: number, y: number, s: number, seed: number, pal: DecorPalette) {
   softShadow(ctx, x + 3, y + 8 * s, 17 * s, 6 * s, 0.4);
-  ctx.fillStyle = '#4a3421';
+  ctx.fillStyle = pal.trunk;
   ctx.fillRect(x - 2.2 * s, y, 4.4 * s, 10 * s);
   const blobs: Array<[number, number, number]> = [
     [0, -12, 14], [-10, -5, 10], [10, -5, 10.5], [-5, -16, 9], [6, -17, 8.5],
@@ -376,50 +543,62 @@ function drawTree(ctx: Ctx, x: number, y: number, s: number, seed: number) {
   for (let i = 0; i < blobs.length; i++) {
     const [bx, by, br] = blobs[i];
     const g = ctx.createRadialGradient(x + (bx - 3) * s, y + (by - 4) * s, 1, x + bx * s, y + by * s, br * s);
-    g.addColorStop(0, i % 2 ? '#2f6b46' : '#35754c');
-    g.addColorStop(1, '#173d29');
+    g.addColorStop(0, i % 2 ? pal.leafA : pal.leafB);
+    g.addColorStop(1, pal.leafDark);
     ctx.fillStyle = g;
     circle(ctx, x + bx * s, y + by * s, br * s);
     ctx.fill();
   }
   // Moonlit rim + a few fruit/firefly dots.
-  ctx.strokeStyle = 'rgba(190,230,200,0.35)';
+  ctx.strokeStyle = pal.rim;
   ctx.lineWidth = 1.6 * s;
   ctx.beginPath();
   ctx.arc(x, y - 12 * s, 13.4 * s, Math.PI * 1.05, Math.PI * 1.62);
   ctx.stroke();
-  ctx.fillStyle = 'rgba(255,205,110,0.85)';
+  ctx.fillStyle = pal.accent;
   for (let i = 0; i < 3; i++) {
     circle(ctx, x + rand(seed + i * 7, -11, 11) * s, y + rand(seed + i * 13, -18, -3) * s, 1.5 * s);
     ctx.fill();
   }
 }
 
-function drawPine(ctx: Ctx, x: number, y: number, s: number) {
+function drawPine(ctx: Ctx, x: number, y: number, s: number, pal: DecorPalette, snow = false) {
   softShadow(ctx, x + 3, y + 8 * s, 14 * s, 5 * s, 0.4);
-  ctx.fillStyle = '#3d2b1a';
+  ctx.fillStyle = pal.trunk;
   ctx.fillRect(x - 2 * s, y, 4 * s, 8 * s);
   const layers: Array<[number, number, number]> = [
     [17, 2, 15], [13.5, -9, 14], [9.5, -19, 13],
   ];
   for (const [w, top, h] of layers) {
     const g = ctx.createLinearGradient(x - w * s, y, x + w * s, y);
-    g.addColorStop(0, '#1d4a38');
-    g.addColorStop(0.55, '#25604a');
-    g.addColorStop(1, '#122f26');
+    g.addColorStop(0, pal.pineA);
+    g.addColorStop(0.55, pal.pineB);
+    g.addColorStop(1, pal.pineC);
     ctx.fillStyle = g;
     poly(ctx, [[x - w * s, y + (top + h) * s], [x, y + top * s], [x + w * s, y + (top + h) * s]]);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(180,225,205,0.28)';
+    ctx.strokeStyle = pal.pineRim;
     ctx.lineWidth = 1.3 * s;
     ctx.beginPath();
     ctx.moveTo(x, y + top * s);
     ctx.lineTo(x - w * 0.72 * s, y + (top + h * 0.78) * s);
     ctx.stroke();
+    if (snow) {
+      // Snow cap on the upper edge of each layer.
+      ctx.fillStyle = pal.snow;
+      poly(ctx, [
+        [x - w * 0.5 * s, y + (top + h * 0.42) * s],
+        [x, y + top * s],
+        [x + w * 0.5 * s, y + (top + h * 0.42) * s],
+        [x + w * 0.2 * s, y + (top + h * 0.5) * s],
+        [x - w * 0.2 * s, y + (top + h * 0.5) * s],
+      ]);
+      ctx.fill();
+    }
   }
 }
 
-function drawRock(ctx: Ctx, x: number, y: number, s: number, seed: number) {
+function drawRock(ctx: Ctx, x: number, y: number, s: number, seed: number, pal: DecorPalette, snow = false) {
   softShadow(ctx, x + 2, y + 5 * s, 13 * s, 4.5 * s, 0.36);
   const pts: Array<[number, number]> = [];
   for (let i = 0; i < 7; i++) {
@@ -428,60 +607,175 @@ function drawRock(ctx: Ctx, x: number, y: number, s: number, seed: number) {
     pts.push([x + Math.cos(a) * r, y + Math.sin(a) * r * 0.72]);
   }
   const g = ctx.createLinearGradient(x, y - 10 * s, x, y + 10 * s);
-  g.addColorStop(0, '#7d8aa0');
-  g.addColorStop(1, '#454f63');
+  g.addColorStop(0, pal.rockA);
+  g.addColorStop(1, pal.rockB);
   ctx.fillStyle = g;
   poly(ctx, pts);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(10,14,22,0.5)';
+  ctx.strokeStyle = pal.rockLine;
   ctx.lineWidth = 1.2;
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(220,232,248,0.4)';
+  ctx.strokeStyle = pal.rockHi;
   ctx.beginPath();
   ctx.moveTo(x - 7 * s, y - 3 * s);
   ctx.lineTo(x - 1 * s, y - 7 * s);
   ctx.lineTo(x + 5 * s, y - 2 * s);
   ctx.stroke();
-  ctx.fillStyle = 'rgba(90,160,105,0.55)';
-  ellipse(ctx, x + 4 * s, y + 3 * s, 5 * s, 2.4 * s);
+  ctx.fillStyle = snow ? pal.snow : pal.rockMoss;
+  ellipse(ctx, x + 4 * s, y + (snow ? -6 : 3) * s, 5 * s, 2.4 * s);
   ctx.fill();
 }
 
-function drawBush(ctx: Ctx, x: number, y: number, s: number, seed: number) {
+function drawBush(ctx: Ctx, x: number, y: number, s: number, seed: number, pal: DecorPalette) {
   softShadow(ctx, x + 2, y + 5 * s, 12 * s, 4 * s, 0.34);
   const blobs: Array<[number, number, number]> = [[-7, 0, 8], [0, -4, 9.5], [7, 0, 8]];
   for (const [bx, by, br] of blobs) {
     const g = ctx.createRadialGradient(x + (bx - 2) * s, y + (by - 3) * s, 1, x + bx * s, y + by * s, br * s);
-    g.addColorStop(0, '#2c6544');
-    g.addColorStop(1, '#153826');
+    g.addColorStop(0, pal.bushA);
+    g.addColorStop(1, pal.bushB);
     ctx.fillStyle = g;
     circle(ctx, x + bx * s, y + by * s, br * s);
     ctx.fill();
   }
-  ctx.fillStyle = 'rgba(240,120,150,0.9)';
+  ctx.fillStyle = pal.berry;
   for (let i = 0; i < 4; i++) {
     circle(ctx, x + rand(seed + i * 5, -9, 9) * s, y + rand(seed + i * 11, -8, 1) * s, 1.6 * s);
     ctx.fill();
   }
 }
 
-function drawTerrain(ctx: Ctx) {
-  // Moonlit meadow base.
+function drawCactus(ctx: Ctx, x: number, y: number, s: number, seed: number, pal: DecorPalette) {
+  softShadow(ctx, x + 2, y + 5 * s, 10 * s, 3.6 * s, 0.34);
+  const h = rand(seed, 20, 30) * s;
+  const w = 5.4 * s;
+  const g = ctx.createLinearGradient(x - w, y, x + w, y);
+  g.addColorStop(0, pal.cactusDark);
+  g.addColorStop(0.5, pal.cactus);
+  g.addColorStop(1, pal.cactusDark);
+  ctx.fillStyle = g;
+  rr(ctx, x - w / 2, y - h, w, h + 4 * s, w / 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(20,30,12,0.5)';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+  // Arms.
+  const armY = y - h * rand(seed + 3, 0.45, 0.7);
+  for (const side of [-1, 1]) {
+    if (seeded(seed + side * 7) < 0.35) continue;
+    const ax = x + side * w * 1.5;
+    ctx.strokeStyle = pal.cactus;
+    ctx.lineWidth = w * 0.72;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x + side * w * 0.4, armY);
+    ctx.lineTo(ax, armY);
+    ctx.lineTo(ax, armY - h * 0.32);
+    ctx.stroke();
+  }
+  // Ribs + a flower on top.
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x, y - h + 3 * s);
+  ctx.lineTo(x, y + 2 * s);
+  ctx.stroke();
+  if (seeded(seed + 11) < 0.5) {
+    ctx.fillStyle = pal.cactusFlower;
+    circle(ctx, x, y - h - 1.5 * s, 2.6 * s);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    circle(ctx, x, y - h - 1.5 * s, 1.1 * s);
+    ctx.fill();
+  }
+}
+
+/** Palm tree (Coral Atoll): curved trunk, drooping fronds, coconuts. */
+function drawPalm(ctx: Ctx, x: number, y: number, s: number, seed: number, pal: DecorPalette) {
+  softShadow(ctx, x + 3, y + 6 * s, 15 * s, 5 * s, 0.36);
+  const h = rand(seed + 1, 26, 38) * s;
+  const lean = rand(seed + 2, -7, 7) * s;
+  // Trunk: curved, tapering.
+  ctx.strokeStyle = pal.trunk;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 4.2 * s;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.quadraticCurveTo(x + lean * 0.4, y - h * 0.55, x + lean, y - h);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,235,200,0.18)';
+  ctx.lineWidth = 1.4 * s;
+  ctx.beginPath();
+  ctx.moveTo(x - 1.2 * s, y);
+  ctx.quadraticCurveTo(x + lean * 0.4 - 1.2 * s, y - h * 0.55, x + lean - 1.2 * s, y - h);
+  ctx.stroke();
+  // Fronds: drooping arcs from the crown.
+  const cx = x + lean;
+  const cy = y - h;
+  const fronds = 6;
+  for (let i = 0; i < fronds; i++) {
+    const a = (i / fronds) * TAU + rand(seed + 3, -0.25, 0.25);
+    const len = rand(seed + i * 7, 13, 19) * s;
+    const droop = rand(seed + i * 11, 5, 9) * s;
+    ctx.strokeStyle = i % 2 === 0 ? pal.leafA : pal.leafB;
+    ctx.lineWidth = 3.4 * s;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.quadraticCurveTo(
+      cx + Math.cos(a) * len * 0.6,
+      cy + Math.sin(a) * len * 0.6 - 3 * s,
+      cx + Math.cos(a) * len,
+      cy + Math.sin(a) * len * 0.5 + droop,
+    );
+    ctx.stroke();
+    // Leaflet ticks along the frond.
+    ctx.strokeStyle = pal.leafDark;
+    ctx.lineWidth = 1.1 * s;
+    for (let k = 1; k <= 3; k++) {
+      const t = k / 4;
+      const fx = cx + Math.cos(a) * len * t;
+      const fy = cy + Math.sin(a) * len * 0.5 * t + droop * t * t - 3 * s * (1 - t);
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(fx + Math.cos(a + 1.2) * 3.4 * s, fy + Math.sin(a + 1.2) * 3.4 * s + 2 * s);
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(fx + Math.cos(a - 1.2) * 3.4 * s, fy + Math.sin(a - 1.2) * 3.4 * s + 2 * s);
+      ctx.stroke();
+    }
+  }
+  // Coconuts.
+  ctx.fillStyle = pal.accent;
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * TAU + 0.6;
+    circle(ctx, cx + Math.cos(a) * 3.4 * s, cy + 2.6 * s + Math.sin(a) * 1.6 * s, 1.9 * s);
+    ctx.fill();
+  }
+  ctx.fillStyle = pal.rim;
+  circle(ctx, cx - 1 * s, cy - 1.4 * s, 2.2 * s);
+  ctx.fill();
+}
+
+function drawTerrain(ctx: Ctx, map: MapDef) {
+  const theme = map.theme;
+  const pal = theme.palette;
+  const geom = geomFor(map.id);
+  const pathCells = pathCellsFor(map.id);
+  const isPath = (c: number, r: number) => pathCells.has(`${c},${r}`);
+
+  // Base gradient.
   const base = ctx.createLinearGradient(0, 0, WIDTH * 0.4, HEIGHT);
-  base.addColorStop(0, '#1c3529');
-  base.addColorStop(0.5, '#162b26');
-  base.addColorStop(1, '#101f27');
+  base.addColorStop(0, theme.sky[0]);
+  base.addColorStop(0.5, theme.sky[1]);
+  base.addColorStop(1, theme.sky[2]);
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
   // Large soft colour patches.
-  const patchColors = ['rgba(64,130,84,', 'rgba(38,96,86,', 'rgba(96,120,62,', 'rgba(28,70,72,', 'rgba(120,104,58,'];
   for (let i = 0; i < 110; i++) {
     const x = seeded(i * 3.1) * WIDTH;
     const y = seeded(i * 7.7) * HEIGHT;
     const r = rand(i * 13.3, 34, 120);
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    const c = patchColors[i % patchColors.length];
+    const c = theme.patches[i % theme.patches.length];
     g.addColorStop(0, `${c}0.14)`);
     g.addColorStop(1, `${c}0)`);
     ctx.fillStyle = g;
@@ -493,70 +787,139 @@ function drawTerrain(ctx: Ctx) {
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       if ((c + r) % 2 === 0) {
-        ctx.fillStyle = 'rgba(255,255,255,0.018)';
+        ctx.fillStyle = theme.checker;
         ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
       }
     }
   }
 
-  // Grass blades, speckles, occasional flowers (off-path).
+  // Ground speckles (grass blades / dry scrub / snow), off-path.
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      if (isPathCell(c, r)) continue;
+      if (isPath(c, r)) continue;
       const seed = c * 131 + r * 197;
       for (let i = 0; i < 22; i++) {
         const x = c * TILE + seeded(seed + i * 3) * TILE;
         const y = r * TILE + seeded(seed + i * 7) * TILE;
-        const h = rand(seed + i * 11, 3, 7);
+        if (theme.detail === 'snow' || theme.detail === 'sand') {
+          // Snow/sand: tiny dots; snow gets the occasional sparkle cross,
+          // sand gets a tiny wind dash.
+          ctx.fillStyle = i % 4 === 0 ? theme.ground1 : theme.ground2;
+          circle(ctx, x, y, rand(seed + i * 11, 0.7, 1.6));
+          ctx.fill();
+          if (theme.detail === 'snow' && i % 11 === 0) {
+            ctx.strokeStyle = theme.ground1;
+            ctx.lineWidth = 0.9;
+            ctx.beginPath();
+            ctx.moveTo(x - 2.4, y); ctx.lineTo(x + 2.4, y);
+            ctx.moveTo(x, y - 2.4); ctx.lineTo(x, y + 2.4);
+            ctx.stroke();
+          } else if (theme.detail === 'sand' && i % 9 === 0) {
+            ctx.strokeStyle = theme.ground2;
+            ctx.lineWidth = 0.9;
+            ctx.beginPath();
+            ctx.moveTo(x - 2.6, y);
+            ctx.quadraticCurveTo(x, y - 1.2, x + 2.6, y);
+            ctx.stroke();
+          }
+          continue;
+        }
+        const h = theme.detail === 'scrub' ? rand(seed + i * 11, 2, 4.5) : rand(seed + i * 11, 3, 7);
         const lean = rand(seed + i * 17, -2, 2);
-        ctx.strokeStyle = i % 4 === 0 ? 'rgba(140,205,145,0.5)' : 'rgba(84,150,96,0.42)';
+        ctx.strokeStyle = i % 4 === 0 ? theme.ground1 : theme.ground2;
         ctx.lineWidth = 1.1;
         ctx.beginPath();
         ctx.moveTo(x, y);
         ctx.quadraticCurveTo(x + lean * 0.4, y - h * 0.6, x + lean, y - h);
         ctx.stroke();
       }
-      if (seeded(seed + 999) < 0.16) {
+      if (theme.detail !== 'snow' && seeded(seed + 999) < 0.16) {
         const fx = c * TILE + rand(seed + 5, 8, TILE - 8);
         const fy = r * TILE + rand(seed + 9, 8, TILE - 8);
-        const petal = ['#f2a7c3', '#ffd97a', '#c9b8ff', '#ffffff'][Math.floor(seeded(seed + 21) * 4)];
+        const petal = theme.flowerColors[Math.floor(seeded(seed + 21) * theme.flowerColors.length)];
         ctx.fillStyle = petal;
         for (let p = 0; p < 5; p++) {
           const a = (p / 5) * TAU;
           circle(ctx, fx + Math.cos(a) * 2.6, fy + Math.sin(a) * 2.6, 2);
           ctx.fill();
         }
-        ctx.fillStyle = '#f2c14e';
+        ctx.fillStyle = theme.flowerCenter;
         circle(ctx, fx, fy, 1.7);
         ctx.fill();
       }
+      if (theme.detail === 'snow' && seeded(seed + 999) < 0.1) {
+        // Ice crystal cluster.
+        const fx = c * TILE + rand(seed + 5, 10, TILE - 10);
+        const fy = r * TILE + rand(seed + 9, 10, TILE - 10);
+        ctx.fillStyle = theme.flowerColors[Math.floor(seeded(seed + 21) * theme.flowerColors.length)];
+        poly(ctx, [[fx, fy - 5], [fx + 2.2, fy], [fx, fy + 5], [fx - 2.2, fy]]);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
     }
+  }
+
+  // --- Coral Atoll lagoon (drawn under the road, which crosses it) -----------
+  if (theme.decor === 'atoll') {
+    const lx = 290;
+    const ly = 292;
+    const lrx = 150;
+    const lry = 52;
+    // Shore rim (pale sand ring).
+    ctx.fillStyle = 'rgba(240,222,170,0.5)';
+    ellipse(ctx, lx, ly, lrx + 9, lry + 7);
+    ctx.fill();
+    // Water: deep teal centre to bright shallows.
+    const water = ctx.createRadialGradient(lx, ly, 4, lx, ly, lrx);
+    water.addColorStop(0, 'rgba(64,220,205,0.95)');
+    water.addColorStop(0.55, 'rgba(30,160,160,0.95)');
+    water.addColorStop(1, 'rgba(12,90,105,0.95)');
+    ctx.fillStyle = water;
+    ellipse(ctx, lx, ly, lrx, lry);
+    ctx.fill();
+    // Static shimmer arcs on the surface.
+    ctx.strokeStyle = 'rgba(210,255,248,0.5)';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 7; i++) {
+      const a = seeded(i * 23.7) * TAU;
+      const rr2 = 0.25 + seeded(i * 31.3) * 0.6;
+      const sx = lx + Math.cos(a) * lrx * rr2;
+      const sy = ly + Math.sin(a) * lry * rr2;
+      const w = 8 + seeded(i * 17.1) * 16;
+      ctx.beginPath();
+      ctx.moveTo(sx - w / 2, sy);
+      ctx.quadraticCurveTo(sx, sy - 2.4, sx + w / 2, sy);
+      ctx.stroke();
+    }
+    // Foam edge.
+    ctx.strokeStyle = 'rgba(235,255,250,0.55)';
+    ctx.lineWidth = 2;
+    ellipse(ctx, lx, ly, lrx, lry);
+    ctx.stroke();
   }
 
   // --- The road -------------------------------------------------------------
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  tracePath(ctx, 5);
-  ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+  tracePath(ctx, geom, 5);
+  ctx.strokeStyle = theme.roadShadow;
   ctx.lineWidth = TILE * 0.98;
   ctx.stroke();
-  const roadLayers: Array<[string, number]> = [
-    ['#2c2015', TILE * 0.96],
-    ['#46331f', TILE * 0.9],
-    ['#5a4430', TILE * 0.82],
-    ['#685136', TILE * 0.66],
-  ];
-  for (const [color, w] of roadLayers) {
-    tracePath(ctx);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = w;
+  const roadWidths = [TILE * 0.96, TILE * 0.9, TILE * 0.82, TILE * 0.66];
+  for (let i = 0; i < theme.road.length; i++) {
+    tracePath(ctx, geom);
+    ctx.strokeStyle = theme.road[i];
+    ctx.lineWidth = roadWidths[i];
     ctx.stroke();
   }
   // Wheel ruts.
   for (const off of [-9, 9]) {
-    ctx.strokeStyle = 'rgba(40,28,16,0.35)';
+    ctx.strokeStyle = theme.rut;
     ctx.lineWidth = 3.4;
-    for (const seg of SEGMENTS) {
+    for (const seg of geom.segs) {
       const nx = Math.cos(seg.angle + Math.PI / 2) * off;
       const ny = Math.sin(seg.angle + Math.PI / 2) * off;
       ctx.beginPath();
@@ -566,9 +929,8 @@ function drawTerrain(ctx: Ctx) {
     }
   }
   // Cobblestones.
-  const stonePalette = ['#7a6a55', '#6b5c49', '#857459', '#5f5142', '#77644c'];
-  for (let d = 6; d < PATH_LENGTH - 4; d += 12.5) {
-    const p = pointAlongPath(d);
+  for (let d = 6; d < geom.length - 4; d += 12.5) {
+    const p = pointAlongPath(geom, d);
     const nx = Math.cos(p.angle + Math.PI / 2);
     const ny = Math.sin(p.angle + Math.PI / 2);
     for (let k = 0; k < 3; k++) {
@@ -578,21 +940,21 @@ function drawTerrain(ctx: Ctx) {
       const y = p.y + ny * off + rand(seed + 5, -3, 3);
       const rx = rand(seed + 7, 5.5, 9.5);
       const ry = rx * rand(seed + 9, 0.55, 0.78);
-      ctx.fillStyle = stonePalette[Math.floor(seeded(seed + 11) * stonePalette.length)];
+      ctx.fillStyle = theme.stones[Math.floor(seeded(seed + 11) * theme.stones.length)];
       ellipse(ctx, x, y, rx, ry, p.angle + rand(seed + 13, -0.3, 0.3));
       ctx.fill();
-      ctx.strokeStyle = 'rgba(24,16,9,0.4)';
+      ctx.strokeStyle = theme.stoneEdge;
       ctx.lineWidth = 1;
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,236,200,0.18)';
+      ctx.strokeStyle = theme.stoneHi;
       ctx.beginPath();
       ctx.ellipse(x, y - ry * 0.25, rx * 0.72, ry * 0.6, p.angle, Math.PI * 1.08, Math.PI * 1.72);
       ctx.stroke();
     }
   }
   // Edge stones.
-  for (let d = 8; d < PATH_LENGTH - 6; d += 17) {
-    const p = pointAlongPath(d);
+  for (let d = 8; d < geom.length - 6; d += 17) {
+    const p = pointAlongPath(geom, d);
     const nx = Math.cos(p.angle + Math.PI / 2);
     const ny = Math.sin(p.angle + Math.PI / 2);
     for (const side of [-1, 1]) {
@@ -601,7 +963,7 @@ function drawTerrain(ctx: Ctx) {
       const x = p.x + nx * off;
       const y = p.y + ny * off;
       if (x < -6 || x > WIDTH + 6 || y < -6 || y > HEIGHT + 6) continue;
-      ctx.fillStyle = side < 0 ? '#4c4238' : '#55483c';
+      ctx.fillStyle = side < 0 ? theme.edgeStones[0] : theme.edgeStones[1];
       ellipse(ctx, x, y, rand(seed + 1, 3.4, 5.2), rand(seed + 2, 2.6, 3.8), p.angle);
       ctx.fill();
       ctx.strokeStyle = 'rgba(0,0,0,0.35)';
@@ -610,101 +972,148 @@ function drawTerrain(ctx: Ctx) {
     }
   }
   // Worn pale centre.
-  tracePath(ctx);
-  ctx.strokeStyle = 'rgba(236,208,160,0.09)';
+  tracePath(ctx, geom);
+  ctx.strokeStyle = theme.centerWear;
   ctx.lineWidth = 17;
   ctx.stroke();
 
   // --- Decoration (off-path, tucked toward cell corners) --------------------
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      if (isPathCell(c, r)) continue;
+      if (isPath(c, r)) continue;
       const seed = c * 271 + r * 389;
       const roll = seeded(seed);
       const cx = c * TILE + TILE / 2 + (seeded(seed + 1) < 0.5 ? -1 : 1) * rand(seed + 2, 11, 16);
       const cy = r * TILE + TILE / 2 + (seeded(seed + 3) < 0.5 ? -1 : 1) * rand(seed + 4, 10, 15);
       const s = rand(seed + 5, 0.72, 1.02);
-      if (roll < 0.1) drawTree(ctx, cx, cy, s, seed);
-      else if (roll < 0.19) drawPine(ctx, cx, cy, s);
-      else if (roll < 0.31) drawBush(ctx, cx, cy, s, seed);
-      else if (roll < 0.41) drawRock(ctx, cx, cy, s, seed);
-      else if (roll < 0.46) {
-        // Mushroom cluster.
-        softShadow(ctx, cx + 1, cy + 3, 9, 3.4, 0.3);
-        for (let i = 0; i < 3; i++) {
-          const mx = cx + (i - 1) * 7 * s;
-          const my = cy + (i % 2) * 3 * s;
-          ctx.fillStyle = '#e8ddc8';
-          ctx.fillRect(mx - 1.6 * s, my - 4 * s, 3.2 * s, 5 * s);
-          ctx.fillStyle = i === 1 ? '#b84a5e' : '#9a5fd0';
-          ctx.beginPath();
-          ctx.arc(mx, my - 4 * s, 5 * s, Math.PI, 0);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = 'rgba(255,255,255,0.85)';
-          circle(ctx, mx - 1.6 * s, my - 6.4 * s, 1.1 * s);
-          ctx.fill();
+      if (theme.decor === 'canyon') {
+        if (roll < 0.16) drawCactus(ctx, cx, cy, s, seed, pal);
+        else if (roll < 0.34) drawRock(ctx, cx, cy, s, seed, pal);
+        else if (roll < 0.44) drawBush(ctx, cx, cy, s * 0.8, seed, pal);
+        else if (roll < 0.5) drawPine(ctx, cx, cy, s * 0.7, pal); // dead scrub pine
+      } else if (theme.decor === 'frost') {
+        if (roll < 0.2) drawPine(ctx, cx, cy, s, pal, true);
+        else if (roll < 0.32) drawRock(ctx, cx, cy, s, seed, pal, true);
+        else if (roll < 0.4) drawBush(ctx, cx, cy, s * 0.85, seed, pal);
+        else if (roll < 0.46) drawTree(ctx, cx, cy, s * 0.85, seed, pal);
+      } else if (theme.decor === 'atoll') {
+        if (roll < 0.2) drawPalm(ctx, cx, cy, s, seed, pal);
+        else if (roll < 0.32) drawRock(ctx, cx, cy, s, seed, pal);
+        else if (roll < 0.42) drawBush(ctx, cx, cy, s * 0.85, seed, pal);
+        else if (roll < 0.48) drawPalm(ctx, cx, cy, s * 0.72, seed + 5, pal);
+      } else {
+        if (roll < 0.1) drawTree(ctx, cx, cy, s, seed, pal);
+        else if (roll < 0.19) drawPine(ctx, cx, cy, s, pal);
+        else if (roll < 0.31) drawBush(ctx, cx, cy, s, seed, pal);
+        else if (roll < 0.41) drawRock(ctx, cx, cy, s, seed, pal);
+        else if (roll < 0.46) {
+          // Mushroom cluster.
+          softShadow(ctx, cx + 1, cy + 3, 9, 3.4, 0.3);
+          for (let i = 0; i < 3; i++) {
+            const mx = cx + (i - 1) * 7 * s;
+            const my = cy + (i % 2) * 3 * s;
+            ctx.fillStyle = '#e8ddc8';
+            ctx.fillRect(mx - 1.6 * s, my - 4 * s, 3.2 * s, 5 * s);
+            ctx.fillStyle = i === 1 ? '#b84a5e' : '#9a5fd0';
+            ctx.beginPath();
+            ctx.arc(mx, my - 4 * s, 5 * s, Math.PI, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            circle(ctx, mx - 1.6 * s, my - 6.4 * s, 1.1 * s);
+            ctx.fill();
+          }
         }
       }
     }
   }
 
-  // Torch posts (flames are drawn dynamically).
-  for (const [x, y] of TORCHES) {
+  // Torch posts (flames are drawn dynamically; only maps with torches).
+  for (const [x, y] of theme.torches) {
     softShadow(ctx, x + 1, y + 12, 8, 3, 0.35);
-    ctx.fillStyle = '#4a3421';
+    ctx.fillStyle = pal.trunk;
     ctx.fillRect(x - 1.8, y, 3.6, 13);
-    ctx.fillStyle = '#2c2015';
+    ctx.fillStyle = theme.road[0];
     poly(ctx, [[x - 4.6, y + 1], [x + 4.6, y + 1], [x + 2.6, y - 5], [x - 2.6, y - 5]]);
     ctx.fill();
   }
 
   // Faint grid.
-  ctx.strokeStyle = 'rgba(220,240,225,0.045)';
+  ctx.strokeStyle = theme.grid;
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let c = 1; c < COLS; c++) { ctx.moveTo(c * TILE, 0); ctx.lineTo(c * TILE, HEIGHT); }
   for (let r = 1; r < ROWS; r++) { ctx.moveTo(0, r * TILE); ctx.lineTo(WIDTH, r * TILE); }
   ctx.stroke();
 
-  // Forest-edge silhouettes + vignette + moonlight.
-  ctx.fillStyle = 'rgba(6,14,16,0.5)';
+  // Edge silhouettes + vignette + ambient glows.
+  ctx.fillStyle = theme.silhouette;
   for (let i = 0; i < 26; i++) {
     const x = (i / 25) * WIDTH + rand(i * 7, -10, 10);
-    const h = rand(i * 11, 18, 38);
-    poly(ctx, [[x - 15, 0], [x, h], [x + 15, 0]]);
-    ctx.fill();
-    const h2 = rand(i * 17, 16, 34);
-    poly(ctx, [[x - 14, HEIGHT], [x, HEIGHT - h2], [x + 14, HEIGHT]]);
-    ctx.fill();
+    if (theme.decor === 'canyon') {
+      // Flat-topped mesas.
+      const h = rand(i * 11, 14, 30);
+      const w = rand(i * 13, 16, 30);
+      poly(ctx, [[x - w, 0], [x - w * 0.7, h], [x + w * 0.7, h], [x + w, 0]]);
+      ctx.fill();
+      const h2 = rand(i * 17, 12, 26);
+      const w2 = rand(i * 19, 14, 26);
+      poly(ctx, [[x - w2, HEIGHT], [x - w2 * 0.7, HEIGHT - h2], [x + w2 * 0.7, HEIGHT - h2], [x + w2, HEIGHT]]);
+      ctx.fill();
+    } else if (theme.decor === 'atoll') {
+      // Distant low island humps on the horizon.
+      const h = rand(i * 11, 7, 15);
+      const w = rand(i * 13, 24, 44);
+      ellipse(ctx, x, 2, w, h);
+      ctx.fill();
+      const h2 = rand(i * 17, 6, 13);
+      const w2 = rand(i * 19, 20, 38);
+      ellipse(ctx, x, HEIGHT - 2, w2, h2);
+      ctx.fill();
+    } else {
+      const h = rand(i * 11, 18, 38);
+      const narrow = theme.decor === 'frost' ? 0.6 : 1;
+      poly(ctx, [[x - 15 * narrow, 0], [x, h], [x + 15 * narrow, 0]]);
+      ctx.fill();
+      const h2 = rand(i * 17, 16, 34);
+      poly(ctx, [[x - 14 * narrow, HEIGHT], [x, HEIGHT - h2], [x + 14 * narrow, HEIGHT]]);
+      ctx.fill();
+    }
   }
-  glow(ctx, 90, 30, 340, 'rgba(165,200,255,0.55)', 0.16);
-  glow(ctx, WIDTH - 10, WAYPOINTS[WAYPOINTS.length - 1].y, 190, 'rgba(255,178,92,0.5)', 0.14);
-  glow(ctx, 6, WAYPOINTS[0].y, 170, 'rgba(168,110,255,0.5)', 0.15);
+  const portal = geom.wps[0];
+  const castle = geom.wps[geom.wps.length - 1];
+  glow(ctx, 90, 30, 340, theme.glowMoon, 0.16);
+  glow(ctx, Math.min(castle.x, WIDTH - 10), castle.y, 190, theme.glowCastle, 0.14);
+  glow(ctx, Math.max(portal.x, 6), portal.y, 170, theme.glowPortal, 0.15);
   const vig = ctx.createRadialGradient(WIDTH / 2, HEIGHT / 2, HEIGHT * 0.42, WIDTH / 2, HEIGHT / 2, WIDTH * 0.72);
   vig.addColorStop(0, 'rgba(2,6,10,0)');
-  vig.addColorStop(1, 'rgba(2,6,10,0.52)');
+  vig.addColorStop(1, theme.vignette);
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 }
 
-export function createTerrainCanvas(): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  const scale = 2;
-  canvas.width = WIDTH * scale;
-  canvas.height = HEIGHT * scale;
-  const ctx = canvas.getContext('2d')!;
-  ctx.scale(scale, scale);
-  drawTerrain(ctx);
+const terrainCache = new Map<string, HTMLCanvasElement>();
+
+/** Pre-rendered terrain for a map, cached (one canvas per map). */
+export function getTerrainCanvas(mapId: string): HTMLCanvasElement {
+  let canvas = terrainCache.get(mapId);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    const scale = 2;
+    canvas.width = WIDTH * scale;
+    canvas.height = HEIGHT * scale;
+    const ctx = canvas.getContext('2d')!;
+    ctx.scale(scale, scale);
+    drawTerrain(ctx, getMap(mapId) ?? MAPS.meadow);
+    terrainCache.set(mapId, canvas);
+  }
   return canvas;
 }
 
 // --- Portal & castle ----------------------------------------------------------
 
-function drawPortal(ctx: Ctx, time: number, reduced: boolean) {
-  const cx = 8;
-  const cy = WAYPOINTS[0].y;
-  glow(ctx, cx, cy, 74, 'rgba(168,110,255,0.65)', 0.34 + (reduced ? 0 : Math.sin(time * 2.2) * 0.06));
+function drawPortal(ctx: Ctx, time: number, reduced: boolean, cx: number, cy: number, theme: MapTheme) {
+  glow(ctx, cx, cy, 74, theme.glowPortal, 0.34 + (reduced ? 0 : Math.sin(time * 2.2) * 0.06));
   // Stone ring.
   ctx.save();
   ctx.translate(cx, cy);
@@ -728,10 +1137,10 @@ function drawPortal(ctx: Ctx, time: number, reduced: boolean) {
   }
   // Swirling interior.
   const inner = ctx.createRadialGradient(0, 0, 2, 0, 0, 31);
-  inner.addColorStop(0, 'rgba(240,225,255,0.95)');
-  inner.addColorStop(0.35, 'rgba(178,120,255,0.85)');
-  inner.addColorStop(0.75, 'rgba(96,52,180,0.9)');
-  inner.addColorStop(1, 'rgba(40,18,84,0.95)');
+  inner.addColorStop(0, theme.portalCore[0]);
+  inner.addColorStop(0.35, theme.portalCore[1]);
+  inner.addColorStop(0.75, theme.portalCore[2]);
+  inner.addColorStop(1, theme.portalCore[3]);
   ctx.fillStyle = inner;
   circle(ctx, 0, 0, 31);
   ctx.fill();
@@ -746,7 +1155,7 @@ function drawPortal(ctx: Ctx, time: number, reduced: boolean) {
   }
   ctx.restore();
   // Runes around the ring.
-  ctx.fillStyle = 'rgba(216,180,255,0.9)';
+  ctx.fillStyle = theme.portalAccent;
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU + (reduced ? 0 : time * 0.35);
     const x = cx + Math.cos(a) * 23;
@@ -756,7 +1165,7 @@ function drawPortal(ctx: Ctx, time: number, reduced: boolean) {
   }
   // Drifting motes.
   if (!reduced) {
-    ctx.fillStyle = 'rgba(216,180,255,0.75)';
+    ctx.fillStyle = theme.portalAccent;
     for (let i = 0; i < 9; i++) {
       const ph = seeded(i * 19) * TAU;
       const x = cx + 16 + ((time * 14 + i * 23) % 64);
@@ -767,10 +1176,9 @@ function drawPortal(ctx: Ctx, time: number, reduced: boolean) {
   }
 }
 
-function drawCastle(ctx: Ctx, time: number, reduced: boolean) {
-  const gateY = WAYPOINTS[WAYPOINTS.length - 1].y;
+function drawCastle(ctx: Ctx, time: number, reduced: boolean, gateY: number, theme: MapTheme, damage: number) {
   const x0 = WIDTH - 38;
-  glow(ctx, WIDTH - 8, gateY, 96, 'rgba(255,178,92,0.55)', 0.2);
+  glow(ctx, WIDTH - 8, gateY, 96, theme.glowCastle, 0.2);
   softShadow(ctx, WIDTH - 16, gateY + 62, 42, 9, 0.45);
 
   // Main wall.
@@ -897,6 +1305,131 @@ function drawCastle(ctx: Ctx, time: number, reduced: boolean) {
   ctx.fillStyle = '#ffd97a';
   circle(ctx, poleX, gateY - 97, 2.6);
   ctx.fill();
+  // Damage smoke when lives are low; ember glow when critical.
+  if (damage > 0.02) {
+    for (let i = 0; i < 5; i++) {
+      const ph = (time * 0.35 + seeded(i * 7.3)) % 1;
+      const sx = x0 + 6 + seeded(i * 13.1) * 30 + Math.sin(time * 1.3 + i * 2) * 5;
+      const sy = gateY - 60 - ph * 44;
+      ctx.globalAlpha = (1 - ph) * 0.4 * damage;
+      ctx.fillStyle = i % 2 ? 'rgba(90,84,80,1)' : 'rgba(130,124,118,1)';
+      circle(ctx, sx, sy, 4 + ph * 9);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    if (damage > 0.6 && !reduced) {
+      glow(ctx, x0 + 20, gateY - 62, 26, 'rgba(255,140,60,0.8)', 0.25 + Math.sin(time * 7) * 0.1);
+    }
+  }
+}
+
+/** Compact keep for maps whose road ends on-board (e.g. the frost spiral). */
+function drawKeep(ctx: Ctx, time: number, reduced: boolean, x: number, y: number, theme: MapTheme, damage: number) {
+  glow(ctx, x, y, 90, theme.glowCastle, 0.22);
+  softShadow(ctx, x + 2, y + 30, 34, 9, 0.45);
+  // Base drum.
+  const drum = ctx.createRadialGradient(x - 8, y - 10, 4, x, y, 34);
+  drum.addColorStop(0, '#5d6f96');
+  drum.addColorStop(0.6, '#37466a');
+  drum.addColorStop(1, '#232f4d');
+  ctx.fillStyle = drum;
+  circle(ctx, x, y + 4, 30);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(8,12,22,0.65)';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  // Brick courses.
+  ctx.strokeStyle = 'rgba(14,20,36,0.4)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) {
+    ctx.beginPath();
+    ctx.ellipse(x, y + 4, 30, 30 * (i / 4), 0, 0, Math.PI);
+    ctx.stroke();
+  }
+  // Battlements.
+  ctx.fillStyle = '#43547a';
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    ctx.save();
+    ctx.translate(x + Math.cos(a) * 27, y + 4 + Math.sin(a) * 27);
+    ctx.rotate(a + Math.PI / 2);
+    rr(ctx, -3.4, -5, 6.8, 8, 1.6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(8,12,22,0.5)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    ctx.restore();
+  }
+  // Upper tower + cone roof.
+  const tg = ctx.createRadialGradient(x - 5, y - 16, 2, x, y - 12, 20);
+  tg.addColorStop(0, '#66779c');
+  tg.addColorStop(1, '#2b3a5c');
+  ctx.fillStyle = tg;
+  circle(ctx, x, y - 12, 17);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(8,12,22,0.6)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  const roof = ctx.createLinearGradient(x - 16, y - 30, x + 16, y - 30);
+  roof.addColorStop(0, '#3a6ea8');
+  roof.addColorStop(0.5, '#5f96d0');
+  roof.addColorStop(1, '#2c4e7c');
+  ctx.fillStyle = roof;
+  poly(ctx, [[x - 19, y - 22], [x, y - 46], [x + 19, y - 22]]);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(10,20,40,0.55)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  // Snow cap on the roof.
+  ctx.fillStyle = theme.palette.snow;
+  poly(ctx, [[x - 8, y - 33], [x, y - 46], [x + 8, y - 33], [x + 3, y - 35], [x - 3, y - 35]]);
+  ctx.fill();
+  // Lit window + gate arch facing the road.
+  ctx.fillStyle = '#ffd97a';
+  rr(ctx, x - 4, y - 16, 8, 11, 3.5);
+  ctx.fill();
+  glow(ctx, x, y - 10, 16, 'rgba(255,205,110,0.7)', 0.35);
+  ctx.fillStyle = '#05070d';
+  ctx.beginPath();
+  ctx.arc(x, y + 16, 9, Math.PI, 0);
+  ctx.lineTo(x + 9, y + 30);
+  ctx.lineTo(x - 9, y + 30);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#c9a24e';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(x, y + 16, 9.4, Math.PI, 0);
+  ctx.stroke();
+  // Flag.
+  const poleX = x + 12;
+  ctx.strokeStyle = '#d8c9a3';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(poleX, y - 40);
+  ctx.lineTo(poleX, y - 62);
+  ctx.stroke();
+  const wave = reduced ? 0 : Math.sin(time * 5.2) * 2.4;
+  ctx.fillStyle = '#d84a5a';
+  ctx.beginPath();
+  ctx.moveTo(poleX, y - 62);
+  ctx.quadraticCurveTo(poleX + 11, y - 64 + wave, poleX + 20, y - 58 + wave);
+  ctx.quadraticCurveTo(poleX + 11, y - 54 + wave, poleX, y - 52);
+  ctx.closePath();
+  ctx.fill();
+  // Damage smoke when lives are low.
+  if (damage > 0.02) {
+    for (let i = 0; i < 4; i++) {
+      const ph = (time * 0.35 + seeded(i * 5.7)) % 1;
+      const sx = x - 14 + seeded(i * 11.3) * 28 + Math.sin(time * 1.2 + i * 2) * 4;
+      const sy = y - 40 - ph * 36;
+      ctx.globalAlpha = (1 - ph) * 0.4 * damage;
+      ctx.fillStyle = 'rgba(110,104,100,1)';
+      circle(ctx, sx, sy, 3.5 + ph * 7);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
 }
 
 function drawTorchFlame(ctx: Ctx, x: number, y: number, time: number, reduced: boolean) {
@@ -919,6 +1452,61 @@ function drawTorchFlame(ctx: Ctx, x: number, y: number, time: number, reduced: b
 
 const LEVEL_TRIM = ['#b08a5a', '#cfd8e6', '#ffd97a', '#ff9df0'];
 
+// --- Skin tinting (palette swap) ------------------------------------------------
+// A skin recolors a sprite by drawing it into a scratch canvas, painting the
+// skin's tint over the opaque pixels (source-atop) and blitting the result.
+// Purely visual — the simulation never knows about skins. The scratch canvas
+// is reused across frames; sprites are drawn 1:1 so there is no scaling blur.
+const SKIN_SCRATCH = 160; // px square; sprite origin at the centre
+let skinCanvas: HTMLCanvasElement | null = null;
+let skinCtx: Ctx | null = null;
+
+/**
+ * Draw `draw` (which paints around the current origin) with a skin tint.
+ * Falls back to drawing directly for the classic skin or if 2D is unavailable.
+ */
+function drawTinted(ctx: Ctx, skin: SkinId, draw: (c: Ctx) => void): void {
+  const def = SKIN_DEFS[skin];
+  if (!def || skin === 'classic' || def.tintAlpha <= 0) {
+    draw(ctx);
+    return;
+  }
+  let canvas = skinCanvas;
+  let c = skinCtx;
+  if (!canvas || !c) {
+    canvas = document.createElement('canvas');
+    canvas.width = SKIN_SCRATCH;
+    canvas.height = SKIN_SCRATCH;
+    c = canvas.getContext('2d');
+    skinCanvas = canvas;
+    skinCtx = c;
+  }
+  if (!canvas || !c) {
+    draw(ctx);
+    return;
+  }
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalAlpha = 1;
+  c.globalCompositeOperation = 'source-over';
+  c.clearRect(0, 0, SKIN_SCRATCH, SKIN_SCRATCH);
+  c.save();
+  c.translate(SKIN_SCRATCH / 2, SKIN_SCRATCH / 2);
+  draw(c);
+  c.restore();
+  c.globalCompositeOperation = 'source-atop';
+  c.globalAlpha = def.tintAlpha;
+  c.fillStyle = def.tint;
+  c.fillRect(0, 0, SKIN_SCRATCH, SKIN_SCRATCH);
+  if (def.glow) {
+    c.globalAlpha = def.tintAlpha * 0.45;
+    c.fillStyle = def.glow;
+    c.fillRect(0, 0, SKIN_SCRATCH, SKIN_SCRATCH);
+  }
+  c.globalAlpha = 1;
+  c.globalCompositeOperation = 'source-over';
+  ctx.drawImage(canvas, -SKIN_SCRATCH / 2, -SKIN_SCRATCH / 2);
+}
+
 function drawTowerBase(ctx: Ctx, level: number, stone: boolean) {
   softShadow(ctx, 2, 15, 24, 8, 0.45);
   const g = cachedGradient(stone ? 'base-stone' : 'base-wood', () => {
@@ -938,7 +1526,7 @@ function drawTowerBase(ctx: Ctx, level: number, stone: boolean) {
   circle(ctx, 0, 0, 21.5);
   ctx.fill();
   ctx.strokeStyle = 'rgba(8,10,18,0.65)';
-  ctx.lineWidth = 1.8;
+  ctx.lineWidth = 2.2;
   ctx.stroke();
   // Paving segments.
   ctx.strokeStyle = stone ? 'rgba(16,24,44,0.45)' : 'rgba(30,20,10,0.45)';
@@ -1479,6 +2067,431 @@ function drawAlchemistTower(ctx: Ctx, angle: number, recoil: number, level: numb
   drawLevelStars(ctx, level);
 }
 
+function drawFarmTower(ctx: Ctx, level: number, time: number, reduced: boolean, spec: SpecId | null) {
+  drawTowerBase(ctx, level, false);
+  // Grassy mound.
+  const mound = ctx.createRadialGradient(-4, -6, 2, 0, 0, 16);
+  mound.addColorStop(0, '#4e8a4a');
+  mound.addColorStop(1, '#2c5a30');
+  ctx.fillStyle = mound;
+  circle(ctx, 0, 2, 14.5);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(16,40,18,0.6)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  // Stem + leaves.
+  ctx.strokeStyle = '#3f7a36';
+  ctx.lineWidth = 3.4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, 8);
+  ctx.quadraticCurveTo(-1.5, -2, 0, -10);
+  ctx.stroke();
+  ctx.fillStyle = '#4e9a42';
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(side * 6.5, 2, 5.4, 2.6, side * 0.5, 0, TAU);
+    ctx.fill();
+  }
+  // Flower head: chunky petals around a seeded centre, gently swaying.
+  const sway = reduced ? 0 : Math.sin(time * 1.6) * 0.07;
+  ctx.save();
+  ctx.translate(0, -13);
+  ctx.rotate(sway);
+  const bob = reduced ? 0 : Math.sin(time * 2.1) * 1.2;
+  ctx.translate(0, bob);
+  if (spec === 'harvest') glow(ctx, 0, 0, 30, 'rgba(255,217,122,0.65)', 0.4);
+  else if (spec === 'bank') glow(ctx, 0, 0, 30, 'rgba(150,230,140,0.55)', 0.35);
+  else glow(ctx, 0, 0, 24, 'rgba(255,217,122,0.45)', 0.25);
+  const petals = 8 + Math.min(4, level);
+  for (let i = 0; i < petals; i++) {
+    const a = (i / petals) * TAU + sway;
+    ctx.save();
+    ctx.rotate(a);
+    const pg = ctx.createLinearGradient(4, 0, 13, 0);
+    pg.addColorStop(0, '#ffb43a');
+    pg.addColorStop(1, '#ffe98a');
+    ctx.fillStyle = pg;
+    ctx.beginPath();
+    ctx.ellipse(8.5, 0, 5.6, 3.1, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(150,90,10,0.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  }
+  const core = ctx.createRadialGradient(-1.5, -1.5, 1, 0, 0, 6.4);
+  core.addColorStop(0, '#a5702e');
+  core.addColorStop(1, '#5e3a12');
+  ctx.fillStyle = core;
+  circle(ctx, 0, 0, 6);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(40,24,6,0.7)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,230,160,0.8)';
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * TAU + 0.6;
+    circle(ctx, Math.cos(a) * 3, Math.sin(a) * 3, 0.9);
+    ctx.fill();
+  }
+  ctx.restore();
+  // Bank spec: little coin stack at the base.
+  if (spec === 'bank') {
+    ctx.fillStyle = '#ffd97a';
+    ctx.strokeStyle = 'rgba(120,76,10,0.9)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 3; i++) {
+      ellipse(ctx, 10, 8 - i * 2.6, 4.4, 1.8);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  drawLevelStars(ctx, level);
+}
+
+/** Bard Sprite: a bobbing note-sprite with flapping wings, a lute, and
+ *  orbiting music notes. Spec auras tint the body and ground ring. */
+function drawBardTower(ctx: Ctx, level: number, time: number, reduced: boolean, spec: SpecId | null) {
+  drawTowerBase(ctx, level, false);
+  const pulse = reduced ? 0.5 : 0.5 + Math.sin(time * 2.4) * 0.5;
+  const auraColor =
+    spec === 'warsong' ? 'rgba(255,154,94,0.5)' : spec === 'lullaby' ? 'rgba(143,216,255,0.5)' : 'rgba(255,157,240,0.5)';
+  glow(ctx, 0, -6, 30 + pulse * 8, auraColor, 0.3 + pulse * 0.12);
+  // Spec aura ring on the ground.
+  if (spec) {
+    ctx.strokeStyle = spec === 'warsong' ? 'rgba(255,154,94,0.55)' : 'rgba(143,216,255,0.55)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 6]);
+    ctx.lineDashOffset = reduced ? 0 : -time * 14;
+    circle(ctx, 0, 0, 19);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  // Sprite body: bobbing glowing orb with flapping wings.
+  const bob = reduced ? 0 : Math.sin(time * 2.2) * 2;
+  ctx.save();
+  ctx.translate(0, -10 + bob);
+  const flap = reduced ? 0.5 : Math.abs(Math.sin(time * 6)) * 0.5 + 0.5;
+  ctx.fillStyle = 'rgba(255,217,245,0.85)';
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(1, side);
+    ctx.rotate(-0.5 - flap * 0.5);
+    ellipse(ctx, -7, -6, 6.5, 3.2, -0.5);
+    ctx.fill();
+    ctx.restore();
+  }
+  const body = ctx.createRadialGradient(-2, -3, 1, 0, 0, 9);
+  body.addColorStop(0, '#ffe6fa');
+  body.addColorStop(0.55, spec === 'warsong' ? '#ffb35e' : spec === 'lullaby' ? '#8fd8ff' : '#ff9df0');
+  body.addColorStop(1, spec === 'warsong' ? '#c95a1e' : spec === 'lullaby' ? '#3a6ea8' : '#8a3ec9');
+  ctx.fillStyle = body;
+  circle(ctx, 0, 0, 8);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(40,16,60,0.7)';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  // Face.
+  ctx.fillStyle = '#3a1a4e';
+  circle(ctx, -2.6, -1, 1.2);
+  ctx.fill();
+  circle(ctx, 2.6, -1, 1.2);
+  ctx.fill();
+  ctx.strokeStyle = '#3a1a4e';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.arc(0, 1.5, 2.4, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.stroke();
+  // Lute.
+  ctx.save();
+  ctx.rotate(-0.5);
+  ctx.fillStyle = '#c98a4b';
+  ellipse(ctx, 7, 4, 4.6, 3.4);
+  ctx.fill();
+  ctx.strokeStyle = '#5d4128';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(9, 2.5);
+  ctx.lineTo(15, -3);
+  ctx.stroke();
+  ctx.restore();
+  ctx.restore();
+  // Orbiting music notes.
+  const noteColor = spec === 'warsong' ? '#ffb35e' : spec === 'lullaby' ? '#8fd8ff' : '#ff9df0';
+  const notes = spec ? 4 : 3;
+  for (let i = 0; i < notes; i++) {
+    const a = (reduced ? 0.6 : time * 1.3) + (i / notes) * TAU;
+    const nx = Math.cos(a) * 17;
+    const ny = Math.sin(a) * 8 - 12 + (reduced ? 0 : Math.sin(time * 2 + i * 2) * 2);
+    ctx.fillStyle = noteColor;
+    circle(ctx, nx, ny + 2.5, 2.2);
+    ctx.fill();
+    ctx.strokeStyle = noteColor;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(nx + 2, ny + 2.5);
+    ctx.lineTo(nx + 2, ny - 4);
+    ctx.stroke();
+  }
+  // Lullaby: floating z's.
+  if (spec === 'lullaby' && !reduced) {
+    ctx.fillStyle = 'rgba(143,216,255,0.9)';
+    ctx.font = '800 9px ui-sans-serif, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    for (let i = 0; i < 2; i++) {
+      const ph = (time * 0.5 + i * 0.5) % 1;
+      ctx.globalAlpha = 1 - ph;
+      ctx.fillText('z', 10 + ph * 8, -18 - ph * 12);
+    }
+    ctx.globalAlpha = 1;
+  }
+  drawLevelStars(ctx, level);
+}
+
+/** Ember Fox body: tails grow with level (up to nine). Painted around the
+ *  origin, facing +x (the caller rotates to aim). */
+function drawFoxBody(ctx: Ctx, h: Hero, time: number, reduced: boolean) {
+  // Tails: one per level, capped at nine, fanning out behind the fox.
+  const tails = Math.min(9, h.level);
+  for (let i = 0; i < tails; i++) {
+    const spread = tails === 1 ? 0 : (i / (tails - 1) - 0.5) * 1.5;
+    const wag = reduced ? 0 : Math.sin(time * 3 + i * 1.3) * 0.12;
+    ctx.save();
+    ctx.rotate(spread + wag);
+    const tg = ctx.createLinearGradient(-6, 0, -26, 0);
+    tg.addColorStop(0, '#e8722e');
+    tg.addColorStop(0.7, '#ff9a4a');
+    tg.addColorStop(1, '#fff1d6');
+    ctx.strokeStyle = tg;
+    ctx.lineWidth = 4.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-5, 0);
+    ctx.quadraticCurveTo(-16, -3 - i * 0.6, -24 - (i % 3) * 2.5, -6 - i * 1.1);
+    ctx.stroke();
+    ctx.restore();
+  }
+  // Body + chest.
+  const body = ctx.createRadialGradient(-2, -3, 2, 0, 0, 11);
+  body.addColorStop(0, '#ffb35e');
+  body.addColorStop(1, '#d85a1e');
+  ctx.fillStyle = body;
+  ellipse(ctx, -1, 0, 10, 7.5);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(90,32,8,0.65)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.fillStyle = '#fff1d6';
+  ellipse(ctx, 2.5, 2.5, 5, 3.4);
+  ctx.fill();
+  // Head with ears, snout, eyes.
+  ctx.fillStyle = '#f08c3c';
+  for (const side of [-1, 1]) {
+    poly(ctx, [[3.5, side * 4.5], [5.5, side * 9.5], [8.5, side * 5]]);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(90,32,8,0.6)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  const head = ctx.createRadialGradient(6, -2, 1, 7, 0, 7);
+  head.addColorStop(0, '#ffc46e');
+  head.addColorStop(1, '#e8722e');
+  ctx.fillStyle = head;
+  circle(ctx, 7, 0, 6.2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(90,32,8,0.65)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  ctx.fillStyle = '#fff1d6';
+  poly(ctx, [[10, -2.6], [15.5, 0], [10, 2.6]]);
+  ctx.fill();
+  ctx.fillStyle = '#33203a';
+  circle(ctx, 15.3, 0, 1.5);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  for (const side of [-1, 1]) {
+    circle(ctx, 8.6, side * 2.4, 1.5);
+    ctx.fill();
+    ctx.fillStyle = '#33203a';
+    circle(ctx, 9.1, side * 2.4, 0.8);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+  }
+}
+
+/** Professor Hoot body: round owl, huge forward eyes, flapping wings.
+ *  Painted around the origin, facing +x (the caller rotates to aim). */
+function drawOwlBody(ctx: Ctx, h: Hero, time: number, reduced: boolean) {
+  const flap = reduced ? 0 : Math.sin(time * 6 + h.id) * 0.25;
+  // Tail feathers behind.
+  ctx.fillStyle = '#6b4e2e';
+  for (const side of [-1, 1]) {
+    poly(ctx, [[-6, side * 3], [-16, side * 7], [-13, side * 1.5]]);
+    ctx.fill();
+  }
+  // Body.
+  const body = ctx.createRadialGradient(-2, -3, 2, 0, 0, 12);
+  body.addColorStop(0, '#a8834f');
+  body.addColorStop(1, '#6b4e2e');
+  ctx.fillStyle = body;
+  ellipse(ctx, -1, 0, 10.5, 9);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(48,32,14,0.7)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  // Chest feather patches.
+  ctx.fillStyle = '#e8d3a8';
+  ellipse(ctx, 2, 1.5, 5.5, 5);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(140,104,60,0.55)';
+  for (let i = 0; i < 3; i++) {
+    circle(ctx, 0.5 + i * 1.6, 0.5 + (i % 2) * 2.2, 0.9);
+    ctx.fill();
+  }
+  // Wings (flap slightly).
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(-2, side * 7);
+    ctx.rotate(side * (0.35 + flap));
+    ctx.fillStyle = '#7a5c36';
+    ellipse(ctx, -3, 0, 7.5, 3.4);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(48,32,14,0.6)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.restore();
+  }
+  // Head with ear tufts.
+  ctx.fillStyle = '#8a6a40';
+  for (const side of [-1, 1]) {
+    poly(ctx, [[4, side * 5], [6, side * 10.5], [8.5, side * 5.5]]);
+    ctx.fill();
+  }
+  const head = ctx.createRadialGradient(6, -2, 1, 7, 0, 8);
+  head.addColorStop(0, '#c9a26a');
+  head.addColorStop(1, '#8a6a40');
+  ctx.fillStyle = head;
+  circle(ctx, 7, 0, 7);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(48,32,14,0.7)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  // Huge forward eyes.
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = '#fff8e8';
+    circle(ctx, 9.5, side * 3, 3.1);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(48,32,14,0.55)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    ctx.fillStyle = '#ffb83e';
+    circle(ctx, 10.2, side * 3, 1.7);
+    ctx.fill();
+    ctx.fillStyle = '#241a10';
+    circle(ctx, 10.6, side * 3, 0.9);
+    ctx.fill();
+  }
+  // Beak.
+  ctx.fillStyle = '#f0a83c';
+  poly(ctx, [[12.5, -1.4], [16.5, 0], [12.5, 1.4]]);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(120,72,10,0.7)';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+}
+
+/** Hero body dispatch: rotate to aim, apply recoil, then the per-kind sprite. */
+function drawHeroBody(ctx: Ctx, h: Hero, vis: TowerVis | undefined, time: number, reduced: boolean) {
+  const angle = vis?.angle ?? -Math.PI / 2;
+  const recoil = vis?.recoil ?? 0;
+  ctx.save();
+  ctx.rotate(angle);
+  ctx.translate(-recoil * 2.5, 0);
+  if (h.kind === 'hoot') drawOwlBody(ctx, h, time, reduced);
+  else drawFoxBody(ctx, h, time, reduced);
+  ctx.restore();
+}
+
+/** Hero sprite + overheads. `skin` tints the body only (badges stay crisp). */
+function drawHero(ctx: Ctx, h: Hero, vis: TowerVis | undefined, time: number, reduced: boolean, skin: SkinId = 'classic') {
+  const def = heroDef(h.kind);
+  softShadow(ctx, h.x + 2, h.y + 13, 17, 6, 0.42);
+  ctx.save();
+  ctx.translate(h.x, h.y);
+  // Ability-ready ring: any unlocked ability off cooldown.
+  const anyReady = def.abilities.some((a, i) => h.level >= a.unlockLevel && h.abilityCd[i] <= 0);
+  if (anyReady) {
+    ctx.strokeStyle = def.color;
+    ctx.globalAlpha = 0.75;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 6]);
+    ctx.lineDashOffset = reduced ? 0 : -time * 20;
+    circle(ctx, 0, 0, 21);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+  // Body (skin-tinted), painted at the hero's position.
+  ctx.save();
+  ctx.translate(h.x, h.y);
+  drawTinted(ctx, skin, (c) => drawHeroBody(c, h, vis, time, reduced));
+  ctx.restore();
+  if (h.kind === 'hoot') {
+    // Mortarboard (kept upright) + arcane mote.
+    const bob = reduced ? 0 : Math.sin(time * 2.4 + h.id) * 1.2;
+    ctx.save();
+    ctx.translate(h.x, h.y - 15 + bob);
+    ctx.fillStyle = '#2c2440';
+    poly(ctx, [[0, -4.5], [9, 0], [0, 4.5], [-9, 0]]);
+    ctx.fill();
+    ctx.strokeStyle = '#4a3e6e';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#3a3054';
+    ctx.fillRect(-3.4, 1.5, 6.8, 3.2);
+    ctx.strokeStyle = '#ffd97a';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(7.5, 0.5);
+    ctx.quadraticCurveTo(10, 3.5, 8.6, 6.5);
+    ctx.stroke();
+    ctx.fillStyle = '#ffd97a';
+    circle(ctx, 8.6, 7, 1.3);
+    ctx.fill();
+    ctx.restore();
+    const mote = reduced ? 1 : 1 + Math.sin(time * 5 + h.id) * 0.2;
+    glow(ctx, h.x - 13, h.y - 18, 10 * mote, 'rgba(183,140,255,0.8)', 0.55);
+    ctx.fillStyle = '#e6d8ff';
+    circle(ctx, h.x - 13, h.y - 18, 2.2 * mote);
+    ctx.fill();
+  } else {
+    // Ember wisp above the head (unrotated so it always burns upward).
+    const flick = reduced ? 1 : 1 + Math.sin(time * 12 + h.id) * 0.18;
+    glow(ctx, h.x, h.y - 20, 16, 'rgba(255,168,76,0.7)', 0.4);
+    ctx.fillStyle = '#ffd97a';
+    ctx.beginPath();
+    ctx.moveTo(h.x - 3, h.y - 15);
+    ctx.quadraticCurveTo(h.x - 2.4, h.y - 21 * flick, h.x, h.y - 25 * flick);
+    ctx.quadraticCurveTo(h.x + 2.4, h.y - 21 * flick, h.x + 3, h.y - 15);
+    ctx.quadraticCurveTo(h.x, h.y - 13, h.x - 3, h.y - 15);
+    ctx.fill();
+  }
+  // Level badge.
+  ctx.fillStyle = 'rgba(16,20,34,0.92)';
+  circle(ctx, h.x + 14, h.y - 14, 7.5);
+  ctx.fill();
+  ctx.strokeStyle = def.color;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#ffd97a';
+  ctx.font = '800 9px ui-sans-serif, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(h.level), h.x + 14, h.y - 13.5);
+}
+
 function drawSpecBadge(ctx: Ctx, type: TowerType, spec: SpecId) {
   const def = SPEC_DEFS[type].find((d) => d.id === spec);
   if (!def) return;
@@ -1498,21 +2511,54 @@ function drawSpecBadge(ctx: Ctx, type: TowerType, spec: SpecId) {
 }
 
 
+/** Tower sprite body, painted around the current origin (no aura/badge). */
+function drawTowerBody(
+  ctx: Ctx,
+  t: { type: TowerType; level: number; spec?: SpecId | null; paragon?: boolean },
+  vis: TowerVis | undefined,
+  time: number,
+  reduced: boolean,
+) {
+  const angle = vis?.angle ?? -Math.PI / 2;
+  const spec = t.spec ?? null;
+  if (t.type === 'arrow') drawArrowTower(ctx, angle, vis?.recoil ?? 0, t.level);
+  else if (t.type === 'cannon') drawCannonTower(ctx, angle, vis?.recoil ?? 0, vis?.muzzle ?? 0, t.level);
+  else if (t.type === 'frost') drawFrostTower(ctx, angle, t.level, time, reduced);
+  else if (t.type === 'tesla') drawTeslaTower(ctx, angle, vis?.recoil ?? 0, t.level, time, reduced, spec);
+  else if (t.type === 'sniper') drawSniperTower(ctx, angle, vis?.recoil ?? 0, t.level, spec);
+  else if (t.type === 'alchemist') drawAlchemistTower(ctx, angle, vis?.recoil ?? 0, t.level, time, reduced, spec);
+  else if (t.type === 'farm') drawFarmTower(ctx, t.level, time, reduced, spec);
+  else drawBardTower(ctx, t.level, time, reduced, spec);
+}
+
 function drawTower(
   ctx: Ctx,
-  t: { type: TowerType; x: number; y: number; level: number; spec?: SpecId | null },
+  t: { type: TowerType; x: number; y: number; level: number; spec?: SpecId | null; paragon?: boolean },
   vis: TowerVis | undefined,
   time: number,
   reduced: boolean,
   alpha = 1,
+  skin: SkinId = 'classic',
 ) {
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.translate(t.x, t.y);
-  const angle = vis?.angle ?? -Math.PI / 2;
   const spec = t.spec ?? null;
+  const paragon = t.paragon === true;
+  if (paragon) {
+    // Golden paragon aura: pulsing glow + slowly rotating dashed ring.
+    const pulse = reduced ? 0.5 : 0.5 + Math.sin(time * 2.6) * 0.5;
+    glow(ctx, 0, 0, 44 + pulse * 8, 'rgba(255,217,122,0.8)', 0.3 + pulse * 0.18);
+    ctx.strokeStyle = `rgba(255,217,122,${0.55 + pulse * 0.35})`;
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([7, 6]);
+    ctx.lineDashOffset = reduced ? 0 : time * 20;
+    circle(ctx, 0, 0, 27 + pulse * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
   if (spec === 'blizzard') {
-    const range = towerStats(t.type, t.level, spec).range;
+    const range = towerStats(t.type, t.level, spec, paragon).range;
     ctx.strokeStyle = 'rgba(140,225,255,0.28)';
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 9]);
@@ -1522,13 +2568,21 @@ function drawTower(
     ctx.setLineDash([]);
     glow(ctx, 0, 0, range, 'rgba(95,199,232,0.35)', 0.1);
   }
-  if (t.type === 'arrow') drawArrowTower(ctx, angle, vis?.recoil ?? 0, t.level);
-  else if (t.type === 'cannon') drawCannonTower(ctx, angle, vis?.recoil ?? 0, vis?.muzzle ?? 0, t.level);
-  else if (t.type === 'frost') drawFrostTower(ctx, angle, t.level, time, reduced);
-  else if (t.type === 'tesla') drawTeslaTower(ctx, angle, vis?.recoil ?? 0, t.level, time, reduced, spec);
-  else if (t.type === 'sniper') drawSniperTower(ctx, angle, vis?.recoil ?? 0, t.level, spec);
-  else drawAlchemistTower(ctx, angle, vis?.recoil ?? 0, t.level, time, reduced, spec);
+  drawTinted(ctx, skin, (c) => drawTowerBody(c, t, vis, time, reduced));
   if (spec) drawSpecBadge(ctx, t.type, spec);
+  if (paragon) {
+    // Golden trim: a small crown star floating above the tower.
+    const bob = reduced ? 0 : Math.sin(time * 2.2) * 1.6;
+    ctx.fillStyle = '#ffd97a';
+    star(ctx, 0, -34 + bob, 6.5);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(120,72,10,0.9)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = '#fff3cf';
+    circle(ctx, 0, -34 + bob, 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -1608,7 +2662,7 @@ function bodyGradient(ctx: Ctx, r: number, light: string, mid: string, dark: str
   });
 }
 
-function drawEnemyBody(ctx: Ctx, e: Enemy) {
+function drawEnemyBody(ctx: Ctx, e: Enemy, time: number, reduced: boolean) {
   const r = e.radius;
   ctx.lineJoin = 'round';
   if (e.type === 'normal') {
@@ -1622,7 +2676,7 @@ function drawEnemyBody(ctx: Ctx, e: Enemy) {
     circle(ctx, 0, 0, r);
     ctx.fill();
     ctx.strokeStyle = 'rgba(60,10,20,0.55)';
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 2.4;
     ctx.stroke();
     ctx.fillStyle = 'rgba(255,205,190,0.5)';
     ellipse(ctx, r * 0.18, r * 0.42, r * 0.52, r * 0.36);
@@ -1666,7 +2720,7 @@ function drawEnemyBody(ctx: Ctx, e: Enemy) {
     ctx.quadraticCurveTo(r * 0.55, r * 0.95, r * 1.25, 0);
     ctx.fill();
     ctx.strokeStyle = 'rgba(90,42,8,0.55)';
-    ctx.lineWidth = 1.7;
+    ctx.lineWidth = 2.2;
     ctx.stroke();
     ctx.fillStyle = 'rgba(255,240,220,0.75)';
     ellipse(ctx, r * 0.72, 0, r * 0.42, r * 0.4);
@@ -1695,7 +2749,7 @@ function drawEnemyBody(ctx: Ctx, e: Enemy) {
     circle(ctx, 0, 0, r);
     ctx.fill();
     ctx.strokeStyle = 'rgba(40,16,64,0.6)';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.8;
     ctx.stroke();
     ctx.fillStyle = 'rgba(238,222,255,0.45)';
     ellipse(ctx, r * 0.12, r * 0.4, r * 0.58, r * 0.42);
@@ -1734,7 +2788,7 @@ function drawEnemyBody(ctx: Ctx, e: Enemy) {
     circle(ctx, 0, 0, r);
     ctx.fill();
     ctx.strokeStyle = 'rgba(24,34,52,0.65)';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.6;
     ctx.stroke();
     // Helm ridge + rivets.
     ctx.strokeStyle = 'rgba(70,88,112,0.8)';
@@ -1804,7 +2858,7 @@ function drawEnemyBody(ctx: Ctx, e: Enemy) {
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = 'rgba(160,255,245,0.75)';
-    ctx.lineWidth = 1.7;
+    ctx.lineWidth = 2.2;
     ctx.stroke();
     // Hollow eyes + wailing mouth.
     for (const side of [-1, 1]) {
@@ -1829,6 +2883,316 @@ function drawEnemyBody(ctx: Ctx, e: Enemy) {
       ctx.quadraticCurveTo(r * 0.75, side * r * 1.05, r * 1.05, side * r * 0.82);
       ctx.stroke();
     }
+  } else if (e.type === 'camo') {
+    // Camo Shade: hunched hooded figure, drawn semi-transparent by drawEnemy.
+    ctx.fillStyle = '#4a3a6e';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.85, r * 0.9);
+    ctx.quadraticCurveTo(-r * 1.05, -r * 0.2, -r * 0.45, -r * 0.85);
+    ctx.quadraticCurveTo(0, -r * 1.25, r * 0.45, -r * 0.85);
+    ctx.quadraticCurveTo(r * 1.0, -r * 0.1, r * 0.8, r * 0.9);
+    ctx.quadraticCurveTo(r * 0.4, r * 0.55, r * 0.1, r * 0.95);
+    ctx.quadraticCurveTo(-r * 0.3, r * 0.5, -r * 0.85, r * 0.9);
+    ctx.fill();
+    const cg = ctx.createRadialGradient(-r * 0.2, -r * 0.5, r * 0.1, 0, 0, r * 1.15);
+    cg.addColorStop(0, '#8a76b8');
+    cg.addColorStop(0.6, '#5d4a8a');
+    cg.addColorStop(1, '#2e2450');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.15, r * 0.82, Math.PI * 0.75, Math.PI * 2.25);
+    ctx.quadraticCurveTo(r * 0.7, r * 0.75, 0, r * 0.6);
+    ctx.quadraticCurveTo(-r * 0.7, r * 0.75, -r * 0.82, r * 0.35);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(200,180,255,0.6)';
+    ctx.lineWidth = 2.1;
+    ctx.stroke();
+    // Hood opening with two glowing eyes.
+    ctx.fillStyle = '#140f24';
+    ellipse(ctx, r * 0.3, -r * 0.1, r * 0.42, r * 0.5);
+    ctx.fill();
+    for (const side of [-1, 1]) {
+      glow(ctx, r * 0.34, -r * 0.1 + side * r * 0.2, r * 0.3, 'rgba(255,214,90,0.9)', 0.9);
+      ctx.fillStyle = '#ffe9a0';
+      circle(ctx, r * 0.34, -r * 0.1 + side * r * 0.2, r * 0.09);
+      ctx.fill();
+    }
+  } else if (e.type === 'lead') {
+    // Lead Golem: chunky riveted metal brute — arrows CLANG off its plates.
+    const metal = ctx.createLinearGradient(0, -r, 0, r);
+    metal.addColorStop(0, '#c3cfdd');
+    metal.addColorStop(0.45, '#8a9aad');
+    metal.addColorStop(1, '#4e5a6e');
+    ctx.fillStyle = metal;
+    rr(ctx, -r * 0.92, -r * 0.95, r * 1.84, r * 1.9, r * 0.38);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(16,22,32,0.75)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    // Plate seams + rivets.
+    ctx.strokeStyle = 'rgba(30,40,56,0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.92, -r * 0.1);
+    ctx.lineTo(r * 0.92, -r * 0.1);
+    ctx.moveTo(-r * 0.3, -r * 0.95);
+    ctx.lineTo(-r * 0.3, r * 0.95);
+    ctx.stroke();
+    ctx.fillStyle = '#39445a';
+    for (const [rx, ry] of [[-0.62, -0.62], [0.62, -0.62], [-0.62, 0.62], [0.62, 0.62], [0, -0.62], [0, 0.62]] as Array<[number, number]>) {
+      circle(ctx, rx * r, ry * r, r * 0.09);
+      ctx.fill();
+    }
+    // Glowing eye slit.
+    ctx.fillStyle = '#1a2030';
+    rr(ctx, r * 0.05, -r * 0.42, r * 0.72, r * 0.3, r * 0.14);
+    ctx.fill();
+    glow(ctx, r * 0.42, -r * 0.27, r * 0.34, 'rgba(255,150,70,0.9)', 0.9);
+    ctx.fillStyle = '#ffb35e';
+    rr(ctx, r * 0.12, -r * 0.36, r * 0.58, r * 0.18, r * 0.09);
+    ctx.fill();
+    // Stubby legs.
+    ctx.fillStyle = '#5a6a80';
+    for (const side of [-1, 1]) {
+      rr(ctx, -r * 0.55, side * r * 0.85 - r * 0.14, r * 0.42, r * 0.3, r * 0.1);
+      ctx.fill();
+      rr(ctx, r * 0.13, side * r * 0.85 - r * 0.14, r * 0.42, r * 0.3, r * 0.1);
+      ctx.fill();
+    }
+    // Shield emblem telegraphing physical immunity.
+    ctx.fillStyle = '#ffd97a';
+    ctx.strokeStyle = 'rgba(90,58,8,0.8)';
+    ctx.lineWidth = 1.2;
+    poly(ctx, [[-r * 0.55, -r * 0.55], [-r * 0.2, -r * 0.55], [-r * 0.2, -r * 0.2], [-r * 0.375, -r * 0.02], [-r * 0.55, -r * 0.2]]);
+    ctx.fill();
+    ctx.stroke();
+  } else if (e.type === 'bat') {
+    // Sky Bat: flapping wings, fangs, glowing eyes (drawn higher by drawEnemy).
+    const flap = reduced ? 0.5 : Math.sin(time * 14 + e.id) * 0.5 + 0.5;
+    ctx.fillStyle = '#3a3f7a';
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(1, side);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.2, -r * 0.3);
+      ctx.quadraticCurveTo(-r * 1.5, -r * (0.5 + flap * 0.9), -r * 1.9, -r * 0.1);
+      ctx.quadraticCurveTo(-r * 1.2, -r * 0.05, -r * 1.35, r * 0.35);
+      ctx.quadraticCurveTo(-r * 0.7, r * 0.1, -r * 0.2, r * 0.3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(20,22,50,0.7)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+    }
+    const bg = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r * 1.1);
+    bg.addColorStop(0, '#8a92f0');
+    bg.addColorStop(0.6, '#5a62c8');
+    bg.addColorStop(1, '#2e3270');
+    ctx.fillStyle = bg;
+    circle(ctx, 0, 0, r * 0.78);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(16,18,44,0.75)';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    // Ears.
+    ctx.fillStyle = '#3a3f7a';
+    for (const side of [-1, 1]) {
+      poly(ctx, [[-r * 0.35, side * r * 0.5], [-r * 0.55, side * r * 1.05], [-r * 0.05, side * r * 0.72]]);
+      ctx.fill();
+    }
+    // Eyes + fangs.
+    for (const side of [-1, 1]) {
+      glow(ctx, r * 0.3, side * r * 0.26, r * 0.3, 'rgba(255,90,90,0.9)', 0.85);
+      ctx.fillStyle = '#ff8a8a';
+      circle(ctx, r * 0.3, side * r * 0.26, r * 0.1);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fff';
+    for (const side of [-1, 1]) {
+      poly(ctx, [[r * 0.45, side * r * 0.3], [r * 0.62, side * r * 0.42], [r * 0.5, side * r * 0.12]]);
+      ctx.fill();
+    }
+  } else if (e.type === 'skyfort') {
+    // Skyfort: a huge striped airship — balloon envelope, gondola, spinning
+    // propellers. Chunky outlines; scorch marks appear as it takes damage.
+    const frac = e.maxHp > 0 ? e.hp / e.maxHp : 1;
+    // Tail fins.
+    ctx.fillStyle = '#5a6ea8';
+    for (const side of [-1, 1]) {
+      poly(ctx, [[-r * 1.05, side * r * 0.18], [-r * 1.5, side * r * 0.62], [-r * 0.95, side * r * 0.5]]);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(12,18,36,0.8)';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+    }
+    // Balloon envelope with vertical stripes.
+    ctx.save();
+    ellipse(ctx, -r * 0.12, 0, r * 1.18, r * 0.7);
+    ctx.clip();
+    const bands = ['#c9d8f5', '#8fa8d8', '#6a84c0', '#8fa8d8', '#c9d8f5'];
+    for (let i = 0; i < bands.length; i++) {
+      ctx.fillStyle = bands[i];
+      ctx.fillRect(-r * 1.4 + (i * r * 2.8) / bands.length, -r, (r * 2.8) / bands.length + 1, r * 2);
+    }
+    // Scorch marks as it takes damage.
+    if (frac < 0.55) {
+      ctx.fillStyle = 'rgba(40,32,40,0.5)';
+      const n = frac < 0.3 ? 4 : 2;
+      for (let i = 0; i < n; i++) {
+        ellipse(ctx, rand(e.id * 7 + i * 13, -r * 0.9, r * 0.7), rand(e.id * 11 + i * 17, -r * 0.4, r * 0.4), r * 0.2, r * 0.13);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    ellipse(ctx, -r * 0.12, 0, r * 1.18, r * 0.7);
+    ctx.strokeStyle = 'rgba(12,18,36,0.85)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    // Nose cone + mooring spike.
+    ctx.fillStyle = '#e8eef8';
+    poly(ctx, [[r * 1.02, -r * 0.16], [r * 1.3, 0], [r * 1.02, r * 0.16]]);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(12,18,36,0.8)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // Gondola with lit windows.
+    const gond = ctx.createLinearGradient(0, r * 0.42, 0, r * 0.95);
+    gond.addColorStop(0, '#7d8aa5');
+    gond.addColorStop(1, '#3a4358');
+    ctx.fillStyle = gond;
+    rr(ctx, -r * 0.5, r * 0.42, r * 1.05, r * 0.5, r * 0.14);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(10,14,26,0.85)';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.fillStyle = '#ffd97a';
+    for (let i = 0; i < 3; i++) {
+      rr(ctx, -r * 0.36 + i * r * 0.3, r * 0.56, r * 0.18, r * 0.16, r * 0.05);
+      ctx.fill();
+    }
+    // Spinning propellers on the gondola sides.
+    const spin = reduced ? 0.6 : time * 22;
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(-r * 0.55, r * 0.66 + side * r * 0.02);
+      ctx.rotate(spin + side);
+      ctx.strokeStyle = 'rgba(230,238,250,0.9)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.16, 0);
+      ctx.lineTo(r * 0.16, 0);
+      ctx.moveTo(0, -r * 0.16);
+      ctx.lineTo(0, r * 0.16);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = '#2c3752';
+      circle(ctx, -r * 0.55, r * 0.66, r * 0.06);
+      ctx.fill();
+    }
+    // Antenna + pennant on top.
+    ctx.strokeStyle = '#3a4358';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.12, -r * 0.7);
+    ctx.lineTo(-r * 0.12, -r * 1.02);
+    ctx.stroke();
+    ctx.fillStyle = '#d84a5a';
+    poly(ctx, [[-r * 0.12, -r * 1.02], [r * 0.14, -r * 0.94], [-r * 0.12, -r * 0.86]]);
+    ctx.fill();
+  } else if (e.type === 'dreadnought') {
+    // Iron Dreadnought: a chunky armored land-ship — riveted hull, treads,
+    // smokestack and a glowing furnace door. Scorches as it takes damage.
+    const frac = e.maxHp > 0 ? e.hp / e.maxHp : 1;
+    // Treads with wheels.
+    ctx.fillStyle = '#23262e';
+    rr(ctx, -r * 0.98, r * 0.42, r * 1.96, r * 0.52, r * 0.2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(8,10,16,0.9)';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.fillStyle = '#5a5f6e';
+    for (let i = 0; i < 3; i++) {
+      circle(ctx, -r * 0.62 + i * r * 0.62, r * 0.68, r * 0.15);
+      ctx.fill();
+      ctx.strokeStyle = '#8a909e';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    // Hull.
+    const hull = ctx.createLinearGradient(0, -r * 0.8, 0, r * 0.5);
+    hull.addColorStop(0, '#c3cfdd');
+    hull.addColorStop(0.5, '#8a9aad');
+    hull.addColorStop(1, '#4e5a6e');
+    ctx.fillStyle = hull;
+    rr(ctx, -r * 1.02, -r * 0.78, r * 2.04, r * 1.28, r * 0.22);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(12,16,26,0.9)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    // Cowcatcher at the front.
+    ctx.fillStyle = '#6b7688';
+    poly(ctx, [[r * 1.0, r * 0.1], [r * 1.34, r * 0.5], [r * 1.0, r * 0.5]]);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(12,16,26,0.85)';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    // Plate seams + rivets.
+    ctx.strokeStyle = 'rgba(30,40,56,0.6)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-r * 1.02, -r * 0.18);
+    ctx.lineTo(r * 1.02, -r * 0.18);
+    ctx.stroke();
+    ctx.fillStyle = '#39445a';
+    for (let i = 0; i < 5; i++) {
+      circle(ctx, -r * 0.8 + i * r * 0.4, -r * 0.48, r * 0.055);
+      ctx.fill();
+    }
+    // Smokestack at the rear.
+    ctx.fillStyle = '#3a4358';
+    rr(ctx, -r * 0.72, -r * 1.3, r * 0.34, r * 0.56, r * 0.08);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(10,14,24,0.9)';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    ctx.fillStyle = '#23262e';
+    rr(ctx, -r * 0.78, -r * 1.36, r * 0.46, r * 0.14, r * 0.05);
+    ctx.fill();
+    // Furnace door: glowing orange, flickers; brighter when critical.
+    const flick = reduced ? 1 : 0.85 + Math.sin(time * 9 + e.id) * 0.15;
+    const furnaceR = r * (frac < 0.34 ? 0.3 : 0.22);
+    glow(ctx, r * 0.52, r * 0.12, furnaceR * 2.6, 'rgba(255,140,60,0.85)', 0.5 * flick);
+    ctx.fillStyle = '#ffb35e';
+    circle(ctx, r * 0.52, r * 0.12, furnaceR * flick);
+    ctx.fill();
+    ctx.strokeStyle = '#7a3a10';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // Visor slit with a glowing eye.
+    ctx.fillStyle = '#1a2030';
+    rr(ctx, r * 0.18, -r * 0.62, r * 0.6, r * 0.2, r * 0.09);
+    ctx.fill();
+    ctx.fillStyle = '#ff8a5e';
+    rr(ctx, r * 0.26, -r * 0.57, r * 0.44, r * 0.1, r * 0.05);
+    ctx.fill();
+    // Battle damage: scorch + crack lines.
+    if (frac < 0.55) {
+      ctx.fillStyle = 'rgba(36,28,26,0.55)';
+      const n = frac < 0.3 ? 4 : 2;
+      for (let i = 0; i < n; i++) {
+        ellipse(ctx, rand(e.id * 5 + i * 11, -r * 0.8, r * 0.8), rand(e.id * 9 + i * 7, -r * 0.6, r * 0.3), r * 0.18, r * 0.12);
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(20,14,12,0.8)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.3, -r * 0.78);
+      ctx.lineTo(-r * 0.1, -r * 0.3);
+      ctx.lineTo(-r * 0.28, r * 0.1);
+      ctx.stroke();
+    }
   } else {
     // Boss: demon with curved horns, crown, cape, glowing eyes.
     ctx.fillStyle = '#4a1224';
@@ -1851,7 +3215,7 @@ function drawEnemyBody(ctx: Ctx, e: Enemy) {
     circle(ctx, 0, 0, r);
     ctx.fill();
     ctx.strokeStyle = 'rgba(48,6,18,0.7)';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 3.2;
     ctx.stroke();
     // Back spikes.
     ctx.fillStyle = '#7e1c34';
@@ -1903,17 +3267,96 @@ function drawEnemyBody(ctx: Ctx, e: Enemy) {
   }
 }
 
-function drawEnemy(ctx: Ctx, e: Enemy, vis: EnemyVis | undefined, g: GameState, time: number, reduced: boolean) {
+/** Colorblind-safe type icon: a distinct white shape on a dark badge. */
+function drawCbIcon(ctx: Ctx, type: EnemyType, x: number, y: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = 'rgba(8,12,20,0.85)';
+  circle(ctx, 0, 0, 7.5);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.6;
+  ctx.lineJoin = 'round';
+  switch (type) {
+    case 'normal':
+      circle(ctx, 0, 0, 3.4);
+      ctx.fill();
+      break;
+    case 'fast':
+      poly(ctx, [[-3, -3.6], [4, 0], [-3, 3.6]]);
+      ctx.fill();
+      break;
+    case 'tank':
+      ctx.fillRect(-3.2, -3.2, 6.4, 6.4);
+      break;
+    case 'armored':
+      poly(ctx, [[0, -4], [4, 0], [0, 4], [-4, 0]]);
+      ctx.fill();
+      break;
+    case 'wraith':
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * TAU;
+        const px = Math.cos(a) * 4;
+        const py = Math.sin(a) * 4;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      break;
+    case 'camo':
+      ctx.beginPath();
+      ctx.arc(0, 0, 4, 0.6, Math.PI * 2 - 0.6);
+      ctx.arc(1.7, 0, 3.3, Math.PI * 2 - 0.9, 0.9, true);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 'lead':
+      poly(ctx, [[-3.6, -3.6], [3.6, -3.6], [3.6, 0.6], [0, 4.2], [-3.6, 0.6]]);
+      ctx.fill();
+      break;
+    case 'bat':
+      poly(ctx, [[-4.4, -1.6], [-0.6, 0.6], [-4.4, 3]]);
+      ctx.fill();
+      poly(ctx, [[4.4, -1.6], [0.6, 0.6], [4.4, 3]]);
+      ctx.fill();
+      break;
+    case 'boss':
+      star(ctx, 0, 0, 4.6);
+      ctx.fill();
+      break;
+    case 'skyfort':
+      ctx.fillRect(-4.6, -2.2, 9.2, 4.4);
+      break;
+    case 'dreadnought':
+      ctx.fillRect(-4, -3, 8, 6);
+      ctx.fillStyle = 'rgba(8,12,20,0.9)';
+      ctx.fillRect(-0.8, -3, 1.6, 6);
+      break;
+  }
+  ctx.restore();
+}
+
+function drawEnemy(ctx: Ctx, e: Enemy, vis: EnemyVis | undefined, g: GameState, time: number, reduced: boolean, reduceFlashes: boolean, colorblind: boolean) {
   const r = e.radius;
+  const def = ENEMY_DEFS[e.type];
+  // Sky bats (and the huge Skyfort) are drawn higher, with a ground shadow.
+  const fly = def.flying ? (e.type === 'skyfort' ? 42 : 26) : 0;
   const slowed = g.time < e.slowUntil;
   const phase = e.travelled * 0.085 + e.id * 1.7;
   const bob = reduced ? 0 : Math.abs(Math.sin(phase)) * (e.type === 'fast' ? 3.2 : 2.1);
   const squash = reduced ? 1 : 1 + Math.sin(phase * 2) * 0.045;
 
-  if (e.type === 'boss') {
+  if (e.type === 'boss' || e.type === 'skyfort' || e.type === 'dreadnought') {
     const pulse = reduced ? 0.5 : 0.5 + Math.sin(time * 3.4) * 0.5;
-    glow(ctx, e.x, e.y, r * (2.1 + pulse * 0.35), 'rgba(216,74,90,0.55)', 0.4);
-    ctx.strokeStyle = `rgba(255,140,150,${0.35 + pulse * 0.3})`;
+    const rgb = e.type === 'boss' ? '216,74,90' : e.type === 'skyfort' ? '159,180,232' : '224,101,74';
+    glow(ctx, e.x, e.y, r * (2.1 + pulse * 0.35), `rgba(${rgb},0.55)`, 0.4);
+    ctx.strokeStyle = `rgba(${rgb},${0.35 + pulse * 0.3})`;
     ctx.lineWidth = 2;
     ctx.setLineDash([7, 9]);
     ctx.lineDashOffset = reduced ? 0 : time * 30;
@@ -1922,14 +3365,14 @@ function drawEnemy(ctx: Ctx, e: Enemy, vis: EnemyVis | undefined, g: GameState, 
     ctx.setLineDash([]);
   }
 
-  softShadow(ctx, e.x + 2, e.y + r * 0.82, r * 1.05, r * 0.36, 0.42);
+  softShadow(ctx, e.x + 2, e.y + r * 0.82, r * (fly > 0 ? 0.65 : 1.05), r * 0.36, fly > 0 ? 0.22 : 0.42);
 
   ctx.save();
-  ctx.translate(e.x, e.y - bob);
+  ctx.translate(e.x, e.y - bob - fly);
   ctx.rotate(vis?.angle ?? 0);
   ctx.scale(2 - squash > 1 ? 1 / squash : 1, squash);
   // Feet.
-  if (!reduced) {
+  if (!reduced && fly === 0) {
     ctx.fillStyle = 'rgba(24,14,20,0.75)';
     const stepOff = Math.sin(phase) * r * 0.34;
     ellipse(ctx, stepOff, -r * 0.58, r * 0.3, r * 0.2);
@@ -1937,9 +3380,11 @@ function drawEnemy(ctx: Ctx, e: Enemy, vis: EnemyVis | undefined, g: GameState, 
     ellipse(ctx, -stepOff, r * 0.58, r * 0.3, r * 0.2);
     ctx.fill();
   }
-  drawEnemyBody(ctx, e);
-  // Hit flash.
-  if (vis && vis.flash > 0.03) {
+  if (def.camo) ctx.globalAlpha = 0.55; // camo shades are semi-transparent
+  drawEnemyBody(ctx, e, time, reduced);
+  ctx.globalAlpha = 1;
+  // Hit flash (skipped in reduce-flashes mode).
+  if (vis && vis.flash > 0.03 && !reduceFlashes) {
     ctx.globalAlpha = vis.flash * 0.6;
     ctx.fillStyle = '#ffffff';
     circle(ctx, 0, 0, r * 1.02);
@@ -1964,18 +3409,19 @@ function drawEnemy(ctx: Ctx, e: Enemy, vis: EnemyVis | undefined, g: GameState, 
     circle(ctx, 0, 0, r + 3.5);
     ctx.stroke();
   }
-  // Poison: green tint + stack pips + rising bubbles.
+  // Poison: green tint + stack pips + rising bubbles (hero burn burns orange).
   if (e.poison.length > 0) {
-    ctx.fillStyle = 'rgba(140,230,80,0.26)';
+    const burning = e.poison.some((q) => q.fire);
+    ctx.fillStyle = burning ? 'rgba(255,150,60,0.28)' : 'rgba(140,230,80,0.26)';
     circle(ctx, 0, 0, r * 1.03);
     ctx.fill();
-    ctx.fillStyle = '#b8f07a';
+    ctx.fillStyle = burning ? '#ffb35e' : '#b8f07a';
     for (let i = 0; i < Math.min(6, e.poison.length); i++) {
       circle(ctx, (i - (Math.min(6, e.poison.length) - 1) / 2) * 7, r + 6, 2.6);
       ctx.fill();
     }
     if (!reduced) {
-      ctx.fillStyle = 'rgba(200,255,150,0.85)';
+      ctx.fillStyle = burning ? 'rgba(255,200,120,0.85)' : 'rgba(200,255,150,0.85)';
       for (let i = 0; i < 3; i++) {
         const ph = (time * 0.9 + seeded(e.id * 7 + i * 13)) % 1;
         circle(ctx, Math.sin(i * 2.1 + e.id) * r * 0.5, -r * 0.4 - ph * r * 0.9, 1.4 + ph * 1.4);
@@ -2018,13 +3464,57 @@ function drawEnemy(ctx: Ctx, e: Enemy, vis: EnemyVis | undefined, g: GameState, 
   }
   ctx.restore();
 
-  // Health bar: rounded capsule, gradient fill, ticks on big enemies.
-  if (e.hp < e.maxHp || e.type === 'boss') {
-    const w = Math.max(34, r * 2.15);
-    const h = e.type === 'boss' ? 8 : 6;
+  // Colorblind-safe mode: distinct shape badge above each enemy.
+  if (colorblind) {
+    const heavy = e.type === 'boss' || e.type === 'skyfort' || e.type === 'dreadnought';
+    drawCbIcon(ctx, e.type, e.x, e.y - r - fly - bob - (heavy ? 44 : 30));
+  }
+
+  // Camo telegraph: a watchful eye icon floats above the shade.
+  if (def.camo) {
+    const ey = e.y - r - 26 - fly - bob;
+    glow(ctx, e.x, ey, 13, 'rgba(255,214,90,0.55)', 0.5);
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ellipse(ctx, e.x, ey, 7.5, 4.6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(60,40,90,0.9)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = '#3a2a5e';
+    circle(ctx, e.x + 1, ey, 2.4);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    circle(ctx, e.x + 1.8, ey - 0.8, 0.8);
+    ctx.fill();
+  }
+
+  // Health bar: segmented HP pips for blimp-class, capsule for the rest.
+  const isBlimp = e.type === 'skyfort' || e.type === 'dreadnought';
+  if (e.hp < e.maxHp || e.type === 'boss' || isBlimp) {
+    const w = Math.max(34, r * (isBlimp ? 2.6 : 2.15));
+    const h = e.type === 'boss' || isBlimp ? 8 : 6;
     const x = e.x - w / 2;
-    const y = e.y - r - (e.type === 'boss' ? 26 : 15) - bob;
+    const y = e.y - r - (e.type === 'boss' || isBlimp ? 26 : 15) - bob - fly;
     const frac = clamp(e.hp / e.maxHp, 0, 1);
+    if (isBlimp) {
+      // Chunky segmented pips — readable at a glance on a huge HP pool.
+      const pips = 10;
+      const gap = 2;
+      const pw = (w - gap * (pips - 1)) / pips;
+      const filled = Math.ceil(frac * pips);
+      for (let i = 0; i < pips; i++) {
+        const px = x + i * (pw + gap);
+        ctx.fillStyle = 'rgba(5,8,14,0.72)';
+        rr(ctx, px - 0.5, y - 0.5, pw + 1, h + 1, 2);
+        ctx.fill();
+        if (i < filled) {
+          ctx.fillStyle = frac > 0.5 ? '#8fd8a8' : frac > 0.25 ? '#ffd97a' : '#ff8a96';
+          rr(ctx, px, y, pw, h, 2);
+          ctx.fill();
+        }
+      }
+    }
+    if (!isBlimp) {
     ctx.fillStyle = 'rgba(5,8,14,0.72)';
     rr(ctx, x - 1, y - 1, w + 2, h + 2, (h + 2) / 2);
     ctx.fill();
@@ -2057,6 +3547,7 @@ function drawEnemy(ctx: Ctx, e: Enemy, vis: EnemyVis | undefined, g: GameState, 
         ctx.stroke();
       }
     }
+    }
   }
 }
 
@@ -2065,7 +3556,7 @@ function drawEnemy(ctx: Ctx, e: Enemy, vis: EnemyVis | undefined, g: GameState, 
 function drawProjectile(ctx: Ctx, p: Projectile, vis: ProjVis | undefined, time: number) {
   // Trail.
   if (vis && vis.trail.length > 1) {
-    const color = p.type === 'cannon' ? '240,163,94' : p.type === 'frost' ? '140,225,255' : p.type === 'tesla' ? '205,176,255' : p.type === 'sniper' ? '160,255,195' : p.type === 'alchemist' ? '184,240,122' : '255,233,176';
+    const color = p.type === 'cannon' ? '240,163,94' : p.type === 'frost' ? '140,225,255' : p.type === 'tesla' ? '205,176,255' : p.type === 'sniper' ? '160,255,195' : p.type === 'alchemist' ? '184,240,122' : p.type === 'hero' ? heroDef(p.heroKind ?? 'ember').boltColor : '255,233,176';
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
@@ -2171,6 +3662,20 @@ function drawProjectile(ctx: Ctx, p: Projectile, vis: ProjVis | undefined, time:
     ctx.moveTo(9, 0);
     ctx.lineTo(-7.5, 0);
     ctx.stroke();
+  } else if (p.type === 'hero') {
+    // Hero bolt: white-hot core in the hero's color (ember orange / arcane violet).
+    const hoot = p.heroKind === 'hoot';
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    glow(ctx, 0, 0, 20, hoot ? 'rgba(150,110,255,0.85)' : 'rgba(255,150,70,0.85)', 0.75);
+    const hg = ctx.createRadialGradient(0, 0, 0.5, 0, 0, 7);
+    hg.addColorStop(0, '#ffffff');
+    hg.addColorStop(0.4, hoot ? '#d8c4ff' : '#ffd97a');
+    hg.addColorStop(1, hoot ? '#6a3ec9' : '#ff6a3a');
+    ctx.fillStyle = hg;
+    circle(ctx, 0, 0, 6.2);
+    ctx.fill();
+    ctx.restore();
   } else {
     ctx.rotate(angle);
     ctx.strokeStyle = '#f4e3b2';
@@ -2190,7 +3695,7 @@ function drawProjectile(ctx: Ctx, p: Projectile, vis: ProjVis | undefined, time:
   ctx.restore();
 }
 
-function drawFx(ctx: Ctx, g: GameState, fx: VisualFx) {
+function drawFx(ctx: Ctx, g: GameState, fx: VisualFx, showFloaters: boolean) {
   // Shockwaves.
   for (const s of fx.shocks) {
     const t = s.life / s.maxLife;
@@ -2208,8 +3713,19 @@ function drawFx(ctx: Ctx, g: GameState, fx: VisualFx) {
     ctx.stroke();
     ctx.restore();
   }
-  // Smoke first (normal blending), then additive sparks.
+  // Smoke + confetti first (normal blending), then additive sparks.
   for (const s of fx.sparks) {
+    if (s.shape === 'confetti') {
+      const t = s.life / s.maxLife;
+      ctx.save();
+      ctx.globalAlpha = t < 0.7 ? 0.95 : (1 - t) / 0.3;
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.rot);
+      ctx.fillStyle = s.color;
+      ctx.fillRect(-s.size, -s.size * 0.55, s.size * 2, s.size * 1.1);
+      ctx.restore();
+      continue;
+    }
     if (s.shape !== 'smoke') continue;
     const t = s.life / s.maxLife;
     ctx.globalAlpha = (1 - t) * 0.4;
@@ -2270,70 +3786,123 @@ function drawFx(ctx: Ctx, g: GameState, fx: VisualFx) {
   ctx.globalAlpha = 1;
 
   // Floating text with pop-in, outline, and a coin for gold.
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  for (const f of g.floaters) {
-    const t = f.life / 1.1;
-    const pop = f.life < 0.16 ? 0.7 + (f.life / 0.16) * 0.45 : 1.15 - Math.min(0.15, (f.life - 0.16) * 0.3);
-    ctx.save();
-    ctx.translate(f.x, f.y);
-    ctx.scale(pop, pop);
-    ctx.globalAlpha = t < 0.65 ? 1 : 1 - (t - 0.65) / 0.35;
-    ctx.font = '800 14px ui-sans-serif, system-ui, sans-serif';
-    const isGold = f.text.startsWith('+');
-    const textW = ctx.measureText(f.text).width;
-    if (isGold) {
-      const cx = -textW / 2 - 9;
-      const cg = ctx.createRadialGradient(cx - 1.5, -1.5, 0.5, cx, 0, 6);
-      cg.addColorStop(0, '#ffeeb0');
-      cg.addColorStop(1, '#d99a2b');
-      ctx.fillStyle = cg;
-      circle(ctx, cx, 0, 5.6);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(120,76,10,0.9)';
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-      ctx.fillStyle = '#8a5f10';
-      ctx.font = '800 8px ui-sans-serif, system-ui, sans-serif';
-      ctx.fillText('G', cx, 0.5);
+  if (showFloaters) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const f of g.floaters) {
+      const t = f.life / 1.1;
+      const pop = f.life < 0.16 ? 0.7 + (f.life / 0.16) * 0.45 : 1.15 - Math.min(0.15, (f.life - 0.16) * 0.3);
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.scale(pop, pop);
+      ctx.globalAlpha = t < 0.65 ? 1 : 1 - (t - 0.65) / 0.35;
       ctx.font = '800 14px ui-sans-serif, system-ui, sans-serif';
+      const isGold = f.text.startsWith('+');
+      const textW = ctx.measureText(f.text).width;
+      if (isGold) {
+        const cx = -textW / 2 - 9;
+        const cg = ctx.createRadialGradient(cx - 1.5, -1.5, 0.5, cx, 0, 6);
+        cg.addColorStop(0, '#ffeeb0');
+        cg.addColorStop(1, '#d99a2b');
+        ctx.fillStyle = cg;
+        circle(ctx, cx, 0, 5.6);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(120,76,10,0.9)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.fillStyle = '#8a5f10';
+        ctx.font = '800 8px ui-sans-serif, system-ui, sans-serif';
+        ctx.fillText('G', cx, 0.5);
+        ctx.font = '800 14px ui-sans-serif, system-ui, sans-serif';
+      }
+      ctx.lineWidth = 3.4;
+      ctx.strokeStyle = 'rgba(8,10,16,0.85)';
+      ctx.strokeText(f.text, isGold ? 5 : 0, 0);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, isGold ? 5 : 0, 0);
+      ctx.restore();
     }
-    ctx.lineWidth = 3.4;
-    ctx.strokeStyle = 'rgba(8,10,16,0.85)';
-    ctx.strokeText(f.text, isGold ? 5 : 0, 0);
-    ctx.fillStyle = f.color;
-    ctx.fillText(f.text, isGold ? 5 : 0, 0);
-    ctx.restore();
   }
   ctx.globalAlpha = 1;
 }
 
 // --- Scene --------------------------------------------------------------------
 
+/** Day-progression tint per wave: dawn -> morning -> noon -> dusk -> night. */
+function dayTint(wave: number): string {
+  const keys: Array<[number, [number, number, number], number]> = [
+    [0, [255, 158, 94], 0.1],     // dawn
+    [0.3, [255, 244, 214], 0.03], // morning
+    [0.55, [255, 255, 255], 0],   // noon
+    [0.8, [255, 122, 58], 0.13],  // dusk
+    [1, [26, 42, 106], 0.22],     // night
+  ];
+  const t = clamp((wave - 1) / Math.max(1, TOTAL_WAVES - 1), 0, 1);
+  let a = keys[0];
+  let b = keys[keys.length - 1];
+  for (let i = 0; i < keys.length - 1; i++) {
+    if (t >= keys[i][0] && t <= keys[i + 1][0]) {
+      a = keys[i];
+      b = keys[i + 1];
+      break;
+    }
+  }
+  const span = b[0] - a[0];
+  const k = span > 0 ? (t - a[0]) / span : 0;
+  const r = Math.round(lerp(a[1][0], b[1][0], k));
+  const g = Math.round(lerp(a[1][1], b[1][1], k));
+  const bl = Math.round(lerp(a[1][2], b[1][2], k));
+  const alpha = lerp(a[2], b[2], k);
+  return `rgba(${r},${g},${bl},${alpha.toFixed(3)})`;
+}
+
 export interface SceneOptions {
   hover: HoverCell;
   build: TowerType | null;
   meteorArmed?: boolean;
   selected: Tower | undefined;
+  selectedHero?: Hero | null;
+  /** Arming hero placement/repositioning: show a ghost hero at the hover cell. */
+  heroMode?: 'place' | 'move' | null;
+  /** Skin resolvers (cosmetic palette swaps; default classic). */
+  skinForTower?: (type: TowerType) => SkinId;
+  skinForHero?: (kind: HeroId) => SkinId;
   fx: VisualFx;
   /** Wall-clock visual time in seconds (frozen while paused). */
   time: number;
   reducedMotion: boolean;
-  terrain: HTMLCanvasElement | null;
+  /** Show floating damage/gold text (default true). */
+  showFloaters?: boolean;
+  /** Colorblind-safe mode: distinct shape icons above enemies. */
+  colorblind?: boolean;
+  /** Reduce full-screen flashes and hit flashes. */
+  reduceFlashes?: boolean;
 }
 
 export function drawScene(ctx: Ctx, g: GameState, opts: SceneOptions) {
-  const { hover, build, selected, fx, time, reducedMotion: reduced, terrain, meteorArmed } = opts;
+  const { hover, build, selected, fx, time, reducedMotion: reduced, meteorArmed } = opts;
+  const selectedHero = opts.selectedHero ?? null;
+  const heroMode = opts.heroMode ?? null;
+  const skinForTower = opts.skinForTower ?? (() => 'classic' as SkinId);
+  const skinForHero = opts.skinForHero ?? (() => 'classic' as SkinId);
+  const colorblind = opts.colorblind === true;
+  const reduceFlashes = opts.reduceFlashes === true;
+  const map = getMap(g.mapId) ?? MAPS.meadow;
+  const theme = map.theme;
+  const geom = geomFor(g.mapId);
 
-  if (terrain) ctx.drawImage(terrain, 0, 0, WIDTH, HEIGHT);
-  else drawTerrain(ctx);
+  ctx.drawImage(getTerrainCanvas(g.mapId), 0, 0, WIDTH, HEIGHT);
+
+  // Day progression: the light shifts from dawn toward night as waves pass.
+  ctx.fillStyle = dayTint(g.wave);
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
   // Travelling direction chevrons on the road.
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  for (let d = 34; d < PATH_LENGTH - 26; d += 76) {
-    const p = pointAlongPath(d);
+  for (let d = 34; d < geom.length - 26; d += 76) {
+    const p = pointAlongPath(geom, d);
     if (p.x < 26 || p.x > WIDTH - 44) continue;
     const travel = reduced ? 0.45 : 0.5 + 0.5 * Math.sin((d - time * 130) / 76 * Math.PI);
     ctx.strokeStyle = `rgba(255,217,122,${0.14 + travel * 0.34})`;
@@ -2350,9 +3919,20 @@ export function drawScene(ctx: Ctx, g: GameState, opts: SceneOptions) {
   }
   ctx.restore();
 
-  drawPortal(ctx, time, reduced);
-  drawCastle(ctx, time, reduced);
-  for (const [x, y] of TORCHES) drawTorchFlame(ctx, x, y, time, reduced);
+  // Portal at the road entrance; castle (or keep) at the road end.
+  const portalWp = geom.wps[0];
+  const portalX = portalWp.x < 0 ? 8 : Math.min(portalWp.x, 40);
+  drawPortal(ctx, time, reduced, portalX, portalWp.y, theme);
+  const castleWp = geom.wps[geom.wps.length - 1];
+  // Castle damage smoke when lives run low.
+  const lifeFrac = g.startLives > 0 ? g.lives / g.startLives : 1;
+  const castleDamage = clamp((0.6 - lifeFrac) / 0.6, 0, 1);
+  if (castleWp.x >= WIDTH - TILE) {
+    drawCastle(ctx, time, reduced, clamp(castleWp.y, 100, HEIGHT - 100), theme, castleDamage);
+  } else {
+    drawKeep(ctx, time, reduced, castleWp.x, castleWp.y, theme, castleDamage);
+  }
+  for (const [x, y] of theme.torches) drawTorchFlame(ctx, x, y, time, reduced);
 
   // Meteor targeting reticle.
   if (meteorArmed && hover.inside) {
@@ -2376,7 +3956,7 @@ export function drawScene(ctx: Ctx, g: GameState, opts: SceneOptions) {
 
   // Placement ghost / selection ring (under towers so sprites stay crisp).
   if (build && hover.inside) {
-    const ok = canPlace(g, hover.col, hover.row) && g.gold >= TOWER_DEFS[build].cost;
+    const ok = canPlace(g, hover.col, hover.row) && g.gold >= towerCost(g, build);
     const cx = hover.col * TILE + TILE / 2;
     const cy = hover.row * TILE + TILE / 2;
     drawRangeRing(ctx, cx, cy, towerStats(build, 1).range, ok, time, reduced);
@@ -2387,7 +3967,7 @@ export function drawScene(ctx: Ctx, g: GameState, opts: SceneOptions) {
     ctx.lineWidth = 2;
     ctx.stroke();
     const bobY = reduced ? 0 : Math.sin(time * 3.2) * 2;
-    drawTower(ctx, { type: build, x: cx, y: cy + bobY, level: 1 }, undefined, time, reduced, ok ? 0.88 : 0.55);
+    drawTower(ctx, { type: build, x: cx, y: cy + bobY, level: 1 }, undefined, time, reduced, ok ? 0.88 : 0.55, skinForTower(build));
     // Validity badge.
     const bx = hover.col * TILE + TILE - 9;
     const by = hover.row * TILE + 9;
@@ -2413,20 +3993,118 @@ export function drawScene(ctx: Ctx, g: GameState, opts: SceneOptions) {
     }
     ctx.stroke();
   } else if (selected) {
-    drawRangeRing(ctx, selected.x, selected.y, towerStats(selected.type, selected.level, selected.spec).range, true, time, reduced);
+    const selStats = effectiveTowerStats(g, selected);
+    drawRangeRing(ctx, selected.x, selected.y, selStats.range, true, time, reduced);
+    if (selected.type === 'bard') {
+      // Support aura ring: pink, pulsing, with orbiting notes.
+      const pulse = reduced ? 0.5 : 0.5 + Math.sin(time * 3) * 0.5;
+      ctx.strokeStyle = `rgba(255,157,240,${0.5 + pulse * 0.35})`;
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([10, 8]);
+      ctx.lineDashOffset = reduced ? 0 : -time * 24;
+      circle(ctx, selected.x, selected.y, selStats.range);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = '13px ui-sans-serif, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < 3; i++) {
+        const a = (reduced ? 0.5 : time * 0.9) + (i / 3) * TAU;
+        ctx.fillText(
+          '🎵',
+          selected.x + Math.cos(a) * selStats.range * 0.75,
+          selected.y + Math.sin(a) * selStats.range * 0.75,
+        );
+      }
+    }
     ctx.strokeStyle = 'rgba(255,217,122,0.95)';
     ctx.lineWidth = 2.2;
     rr(ctx, selected.col * TILE + 2.5, selected.row * TILE + 2.5, TILE - 5, TILE - 5, 9);
     ctx.stroke();
+  } else if (selectedHero) {
+    drawRangeRing(ctx, selectedHero.x, selectedHero.y, heroRange(selectedHero), true, time, reduced);
+    ctx.strokeStyle = 'rgba(255,179,94,0.95)';
+    ctx.lineWidth = 2.2;
+    rr(ctx, selectedHero.col * TILE + 2.5, selectedHero.row * TILE + 2.5, TILE - 5, TILE - 5, 9);
+    ctx.stroke();
   }
 
-  // Towers sorted by row for a hint of depth.
-  const towers = [...g.towers].sort((a, b) => a.y - b.y);
-  for (const t of towers) drawTower(ctx, t, fx.towerVis.get(t.id), time, reduced);
+  // Hero placement / reposition ghost.
+  if (heroMode && hover.inside && !build) {
+    const cx = hover.col * TILE + TILE / 2;
+    const cy = hover.row * TILE + TILE / 2;
+    const ok = canPlace(g, hover.col, hover.row) && (heroMode === 'place' ? !g.hero : g.phase === 'ready' && g.gold >= HERO_MOVE_COST);
+    const ghostLevel = g.hero?.level ?? 1;
+    drawRangeRing(ctx, cx, cy, heroRange({ kind: g.heroId, level: ghostLevel }), ok, time, reduced);
+    ctx.fillStyle = ok ? 'rgba(255,179,94,0.18)' : 'rgba(255,100,110,0.22)';
+    rr(ctx, hover.col * TILE + 2.5, hover.row * TILE + 2.5, TILE - 5, TILE - 5, 9);
+    ctx.fill();
+    const ghost: Hero = g.hero ?? {
+      id: -1, kind: g.heroId, col: hover.col, row: hover.row, x: cx, y: cy,
+      level: 1, xp: 0, kills: 0, cooldown: 0, angle: -Math.PI / 2, abilityCd: [0, 0],
+    };
+    drawHero(ctx, { ...ghost, x: cx, y: cy + (reduced ? 0 : Math.sin(time * 3.2) * 2) }, undefined, time, reduced, skinForHero(ghost.kind));
+  }
+
+  // Towers and the hero sorted by row for a hint of depth; new placements
+  // get a squash-and-bounce pop.
+  const drawables: Array<{ y: number; tower?: Tower; hero?: Hero }> = [
+    ...g.towers.map((t) => ({ y: t.y, tower: t })),
+    ...(g.hero ? [{ y: g.hero.y, hero: g.hero }] : []),
+  ];
+  drawables.sort((a, b) => a.y - b.y);
+  for (const d of drawables) {
+    if (d.hero) {
+      drawHero(ctx, d.hero, fx.towerVis.get(d.hero.id), time, reduced, skinForHero(d.hero.kind));
+      continue;
+    }
+    const t = d.tower!;
+    const vis = fx.towerVis.get(t.id);
+    const spawn = vis?.spawn ?? 0;
+    // Gentle idle bob so towers feel alive (skipped for reduced motion).
+    const idleBob = reduced ? 0 : Math.sin(time * 1.7 + t.x * 0.05 + t.y * 0.03) * 1.1;
+    ctx.save();
+    ctx.translate(0, idleBob);
+    if (spawn > 0) {
+      const bounce = 1 - 0.35 * spawn * Math.cos((1 - spawn) * Math.PI * 2.5);
+      ctx.translate(t.x, t.y);
+      ctx.scale(1 + (1 - bounce) * 0.6, bounce);
+      ctx.translate(-t.x, -t.y);
+    }
+    drawTower(ctx, t, vis, time, reduced, 1, skinForTower(t.type));
+    ctx.restore();
+    // Buff icons from nearby Bard Sprites (attack towers only).
+    if (t.type !== 'bard' && t.type !== 'farm') {
+      const buffs = bardBuffsFor(g, t);
+      const icons: string[] = [];
+      if (buffs.rate > 0) icons.push('🎵');
+      if (buffs.damage > 0) icons.push('⚔️');
+      if (buffs.crit > 0) icons.push('🎯');
+      if (buffs.camo) icons.push('👁️');
+      if (buffs.range > 0) icons.push('📈');
+      const shown = icons.slice(0, 3);
+      if (shown.length > 0) {
+        ctx.font = '9px ui-sans-serif, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let i = 0; i < shown.length; i++) {
+          const ix = t.x + (i - (shown.length - 1) / 2) * 13;
+          const iy = t.y - 32 + idleBob;
+          ctx.fillStyle = 'rgba(16,20,34,0.85)';
+          circle(ctx, ix, iy, 6.2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,157,240,0.7)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillText(shown[i], ix, iy + 0.5);
+        }
+      }
+    }
+  }
 
   // Enemies sorted by y so lower ones overlap naturally.
   const enemies = [...g.enemies].sort((a, b) => a.y - b.y);
-  for (const e of enemies) drawEnemy(ctx, e, fx.enemyVis.get(e.id), g, time, reduced);
+  for (const e of enemies) drawEnemy(ctx, e, fx.enemyVis.get(e.id), g, time, reduced, reduceFlashes, colorblind);
 
   for (const p of g.projectiles) drawProjectile(ctx, p, fx.projVis.get(p), time);
 
@@ -2459,7 +4137,7 @@ export function drawScene(ctx: Ctx, g: GameState, opts: SceneOptions) {
     ctx.restore();
   }
 
-  drawFx(ctx, g, fx);
+  drawFx(ctx, g, fx, opts.showFloaters !== false);
 
   // Special ability effects.
   for (const f of g.specialFx) {
@@ -2508,8 +4186,10 @@ export function drawScene(ctx: Ctx, g: GameState, opts: SceneOptions) {
       }
     } else if (f.kind === 'freeze') {
       ctx.save();
-      ctx.fillStyle = `rgba(150,220,255,${0.2 * (1 - t)})`;
-      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      if (!reduceFlashes) {
+        ctx.fillStyle = `rgba(150,220,255,${0.2 * (1 - t)})`;
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      }
       ctx.strokeStyle = `rgba(200,244,255,${0.75 * (1 - t)})`;
       ctx.lineWidth = 4;
       circle(ctx, f.x, f.y, t * WIDTH * 0.72);
@@ -2523,7 +4203,73 @@ export function drawScene(ctx: Ctx, g: GameState, opts: SceneOptions) {
         ctx.fillText('❄️', x, y);
       }
       ctx.restore();
+    } else if (f.kind === 'herodash') {
+      // Flame Dash: expanding ring of fire around the fox.
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const r = f.radius * (0.3 + 0.7 * (1 - Math.pow(1 - t, 2)));
+      glow(ctx, f.x, f.y, f.radius * 1.1, 'rgba(255,140,60,0.8)', (1 - t) * 0.5);
+      ctx.strokeStyle = `rgba(255,150,70,${(1 - t) * 0.9})`;
+      ctx.lineWidth = 7 * (1 - t) + 2;
+      circle(ctx, f.x, f.y, r);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255,230,170,${(1 - t) * 0.8})`;
+      ctx.lineWidth = 2.5;
+      circle(ctx, f.x, f.y, r * 0.8);
+      ctx.stroke();
+      ctx.restore();
+    } else if (f.kind === 'heronova') {
+      // Nine-Tail Nova: golden shockwave with nine radiating tail streaks.
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const r = f.radius * (0.25 + 0.75 * (1 - Math.pow(1 - t, 2)));
+      glow(ctx, f.x, f.y, f.radius * 1.2, 'rgba(255,190,90,0.85)', (1 - t) * 0.6);
+      ctx.strokeStyle = `rgba(255,217,122,${(1 - t) * 0.95})`;
+      ctx.lineWidth = 8 * (1 - t) + 2;
+      circle(ctx, f.x, f.y, r);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255,240,200,${(1 - t) * 0.8})`;
+      ctx.lineWidth = 3;
+      circle(ctx, f.x, f.y, r * 0.72);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255,170,90,${(1 - t) * 0.85})`;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * TAU + t * 1.2;
+        ctx.beginPath();
+        ctx.moveTo(f.x + Math.cos(a) * r * 0.25, f.y + Math.sin(a) * r * 0.25);
+        ctx.lineTo(f.x + Math.cos(a) * r * 1.05, f.y + Math.sin(a) * r * 1.05);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (f.kind === 'dilation') {
+      // Time Dilation: violet pulse washing over the whole board.
+      ctx.save();
+      if (!reduceFlashes) {
+        ctx.fillStyle = `rgba(150,120,255,${0.14 * (1 - t)})`;
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      }
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(205,176,255,${0.8 * (1 - t)})`;
+      ctx.lineWidth = 5;
+      circle(ctx, f.x, f.y, t * WIDTH * 0.75);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(230,216,255,${0.6 * (1 - t)})`;
+      ctx.lineWidth = 2;
+      circle(ctx, f.x, f.y, t * WIDTH * 0.55);
+      ctx.stroke();
+      ctx.font = '26px ui-sans-serif, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.globalAlpha = 1 - t;
+      for (let i = 0; i < 5; i++) {
+        const x = seeded(i * 53 + 11) * WIDTH;
+        const y = seeded(i * 31 + 7) * HEIGHT * 0.7 + t * 50;
+        ctx.fillText('⏳', x, y);
+      }
+      ctx.restore();
     } else {
+      // Gold Rush: coins fountain up from the treasury corner.
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       glow(ctx, f.x, f.y, 110, 'rgba(255,217,122,0.75)', (1 - t) * 0.6);
@@ -2539,19 +4285,47 @@ export function drawScene(ctx: Ctx, g: GameState, opts: SceneOptions) {
     }
   }
 
-  // Ambient fireflies.
+  // Ambient particles: fireflies (meadow), rising embers (canyon), snow
+  // (frost), water shimmer (atoll). Count scales with adaptive quality.
   if (!reduced) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 24; i++) {
+    const ambientCount = Math.max(6, Math.round(24 * renderQuality));
+    for (let i = 0; i < ambientCount; i++) {
       const seed = i * 37.7;
-      const x = (seeded(seed) * WIDTH + Math.sin(time * 0.24 + seed) * 26 + WIDTH) % WIDTH;
-      const y = seeded(seed + 9) * HEIGHT + Math.cos(time * 0.31 + seed * 2) * 18;
-      const tw = 0.35 + 0.65 * Math.abs(Math.sin(time * 0.9 + seed * 3));
-      ctx.globalAlpha = tw * 0.55;
-      ctx.fillStyle = i % 4 === 0 ? '#bdf0ff' : '#ffe9a0';
-      circle(ctx, x, y, 1.7);
-      ctx.fill();
+      if (theme.ambient === 'snow') {
+        const x = (seeded(seed) * WIDTH + Math.sin(time * 0.5 + seed) * 30 + WIDTH) % WIDTH;
+        const y = (seeded(seed + 9) * HEIGHT + time * (14 + seeded(seed + 3) * 22)) % HEIGHT;
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = '#e8f4ff';
+        circle(ctx, x, y, 1.5 + seeded(seed + 5) * 1.2);
+        ctx.fill();
+      } else if (theme.ambient === 'embers') {
+        const x = seeded(seed) * WIDTH + Math.sin(time * 0.8 + seed) * 14;
+        const y = HEIGHT - ((time * (20 + seeded(seed + 3) * 30) + seeded(seed + 9) * HEIGHT) % HEIGHT);
+        const tw = 0.35 + 0.65 * Math.abs(Math.sin(time * 2.2 + seed * 3));
+        ctx.globalAlpha = tw * 0.6;
+        ctx.fillStyle = i % 3 === 0 ? '#ffd97a' : '#ff8a4a';
+        circle(ctx, x, y, 1.4 + seeded(seed + 5) * 1.1);
+        ctx.fill();
+      } else if (theme.ambient === 'shimmer') {
+        // Water shimmer: pale teal glints drifting sideways over the lagoon.
+        const x = (seeded(seed) * WIDTH + time * (10 + seeded(seed + 3) * 14) + Math.sin(time * 0.7 + seed) * 12) % WIDTH;
+        const y = seeded(seed + 9) * HEIGHT + Math.cos(time * 0.5 + seed * 2) * 10;
+        const tw = 0.3 + 0.7 * Math.abs(Math.sin(time * 1.6 + seed * 3));
+        ctx.globalAlpha = tw * 0.5;
+        ctx.fillStyle = i % 3 === 0 ? '#d8fff8' : '#7fe8d8';
+        circle(ctx, x, y, 1.3 + seeded(seed + 5) * 1.1);
+        ctx.fill();
+      } else {
+        const x = (seeded(seed) * WIDTH + Math.sin(time * 0.24 + seed) * 26 + WIDTH) % WIDTH;
+        const y = seeded(seed + 9) * HEIGHT + Math.cos(time * 0.31 + seed * 2) * 18;
+        const tw = 0.35 + 0.65 * Math.abs(Math.sin(time * 0.9 + seed * 3));
+        ctx.globalAlpha = tw * 0.55;
+        ctx.fillStyle = i % 4 === 0 ? '#bdf0ff' : '#ffe9a0';
+        circle(ctx, x, y, 1.7);
+        ctx.fill();
+      }
     }
     ctx.restore();
     ctx.globalAlpha = 1;
